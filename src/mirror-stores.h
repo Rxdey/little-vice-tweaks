@@ -40,10 +40,20 @@ constexpr SalonStore STORES[]{
     {0x27476E39,0,0x2A8FEB2C,0xE8479728,"Lori Scott"}
 };
 constexpr U SHOP_COUNT=U(std::size(STORES));
-constexpr U entryKey(U index) { return index ? 0x47544E00u+index : LABELS[0]; }
-constexpr U shopIndex(U key) {
-    if (key==LABELS[0]) return 0;
-    return key>0x47544E00u && key<0x47544E00u+SHOP_COUNT ? key-0x47544E00u : SHOP_COUNT;
+// VISE 的文本覆盖只能改写游戏文本表里已有的条目。该模式下门店条目直接使用游戏标签哈希，
+// 基础分类行保留原始哈希，首级菜单文字由游戏自己提供，不再调用 textLabelSet。
+inline bool nativeLabels{};
+inline U entryKey(U index) {
+    if (!nativeLabels) return index ? 0x47544E00u+index : LABELS[0];
+    return index<SHOP_COUNT ? STORES[index].label : 0;
+}
+inline U shopIndex(U key) {
+    if (!nativeLabels) {
+        if (key==LABELS[0]) return 0;
+        return key>0x47544E00u && key<0x47544E00u+SHOP_COUNT ? key-0x47544E00u : SHOP_COUNT;
+    }
+    for (U i=0;i<SHOP_COUNT;++i) if (key==STORES[i].label) return i;
+    return SHOP_COUNT;
 }
 constexpr bool homeCatalog(U id) { return id==LUCIA || id==HOME_ALT; }
 struct Destination {

@@ -15,10 +15,10 @@ Little Vice Tweaks is a collection of small quality-of-life improvements for GTA
 
 ## Installation
 
-Tested on Windows x64 with GTA VI Xbox Series build 1.0.2.1, [Vodka](https://github.com/skuza-oss/vodka) and [ViceHook 0.29.2](https://github.com/0x000NULL/vicehook/releases/tag/v0.29.2).
+Tested on Windows x64 with GTA VI Xbox Series build 1.0.2.1, [Vodka](https://github.com/skuza-oss/vodka), and [ViceHook](https://github.com/0x000NULL/vicehook) or [VISE](https://github.com/letilav0/VISE).
 
-1. Follow the [ViceHook installation guide](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) to enable native mod loading in your launcher.
-2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into your launcher’s `mods` folder.
+1. Enable native mod loading with [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) or [VISE](https://github.com/letilav0/VISE). For VISE, enable the overlay in `vise.ini`.
+2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into ViceHook’s `mods` folder or VISE’s `plugins` folder.
 3. Launch the game and press **Ctrl + 8** to open settings.
 
 ## Feature details
@@ -97,7 +97,7 @@ Install Visual Studio 2022 with the **Desktop development with C++** workload. R
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-The build writes `LittleViceTweaks-v1.0.0.zip` to `dist/`.
+The build writes `LittleViceTweaks-v1.1.0.zip` to `dist/`.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
 - Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.

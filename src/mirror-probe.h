@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <bit>
+#include <chrono>
 #include "mirror-catalog.h"
 #include "mirror-trial.h"
 #include <cstring>
@@ -44,11 +45,20 @@ inline std::atomic<Cell> shopStarted{};
 inline std::atomic<U> shopEpoch{},unboundEpoch{},storeChecks{},storeHits{};
 
 inline std::atomic<Cell> watchedStock{},lastHomeQuery{};
+inline std::atomic<Cell> lastTickAt{};
 inline bool sessionWatches{};
+inline Cell nowUs() {
+    return Cell(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
 inline void observeShop(Cell id,U key,U,Cell now) {
     if (key!=SHOP) return;
     if (id==UNBIND) { unboundEpoch=shopEpoch.load(); shopStarted=0; }
-    if (id==BIND) { ++shopEpoch; shopStarted=now; }
+    if (id==BIND) {
+        ++shopEpoch;
+        shopStarted=now;
+        trace("open bind epoch=%u",U(shopEpoch.load()));
+    }
 }
 
 // 对照本机 data.rpf 的 shops_main 流程与脚本 08d17348:13be01。
@@ -292,14 +302,14 @@ inline void start(HMODULE module) {
     unloadHandlerRegister(module,unloadCapture);
     // NMVI 的商店跳转入口，先由 ViceHook 校验 1.0.2.1 函数头。失败仍可采集脚本事件。
     constexpr BYTE PREFIX[]{0x56,0x57,0x53,0x48,0x83,0xEC,0x40,0x89,0xD6,0x89,0xCF,0xE8};
-    const bool hooked=hookInstall(module,reinterpret_cast<void*>(base+0x44D0A50),reinterpret_cast<void*>(link),
+    const bool hooked=runtime::installHook(module,reinterpret_cast<void*>(base+0x44D0A50),reinterpret_cast<void*>(link),
         reinterpret_cast<void**>(&originalLink),PREFIX,sizeof PREFIX)>0;
     U watches{};
     sessionWatches=true;
     for (Cell id : {ENTRIES,TREE,BIND,UNBIND,CONTROLLER,APP,CAMERA_CREATE,CAMERA_PARAMS,
         CAMERA_ACTIVE,CAMERA_INTERP,CAMERA_RENDER,CAMERA_DESTROY,ITEM_TAG,ITEM_INFO,ITEM_QUERY,ITEM_FILTER,
         SOURCE_LIST,SOURCE_MEMBER}) {
-        if (nativeExists(id) && nativeWatch(id,observe)) ++watches;
+        if (nativeExists(id) && runtime::watchNative(id,observe)) ++watches;
         else {
             if (id==BIND || id==UNBIND || id==TREE || id==ENTRIES || id==SOURCE_MEMBER) sessionWatches=false;
             trace("watch failed id=%016llX",id);
@@ -337,11 +347,18 @@ inline void runMirror(Cell now,bool blocked) {
             context.controller=lastController;
         else context.request();
     }
+    const Cell beforeWork=nowUs();
     trade.step(now);
     if (!trade.confirmed && context.running) context.step();
     if (trade.confirmed) lastController=context.controller;
     if (active) selection.sample(now);
+    const Cell beforeLive=nowUs();
     liveSalon.step(now,blocked);
+    const Cell afterLive=nowUs();
+    if (afterLive-beforeWork>=4000)
+        trace("open work=%lluus context=%lluus live=%lluus contextRunning=%d busy=%d",
+            afterLive-beforeWork,beforeLive-beforeWork,afterLive-beforeLive,
+            int(context.running),int(liveSalon.busy()));
     if (!blocked && liveSalon.deadline && liveSalon.phase!=LivePhase::Shopping &&
         liveSalon.epoch==current) {
         drawRect(.745f,.895f,.217f,.052f,0x14111EED);
@@ -353,6 +370,13 @@ inline void runMirror(Cell now,bool blocked) {
 inline void updateAccess() {
     static bool dirty{};
     reportVisit();
+    // 功能关闭时等镜子关闭后还原家庭目录并清除标签。
+    if (!settings::current.salonEnabled && (trial || jasonTrial) &&
+        !shopStarted && !liveSalon.busy()) {
+        detachCatalog();
+        trace("salon detached");
+        return;
+    }
     // 列表先到时等待库存批次结束，避免多家预取被当成第一家访问。
     if (tracking.load() && shopStarted && !watchedStock.load()) {
         AcquireSRWLockExclusive(&visitLock);
@@ -388,6 +412,9 @@ inline void updateAccess() {
 }
 
 inline void step(Cell now,WORD buttons,bool blocked=false) {
+    const Cell prior=lastTickAt.exchange(now);
+    if (prior && now>=prior && now-prior>=70)
+        trace("open gap=%llums at=%llu",now-prior,now);
     updateAccess();
     const U launch=launchKey.exchange(0);
     if (sessionWatches && !shopStarted && !catalogSettled() && !blocked) {

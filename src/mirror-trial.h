@@ -31,7 +31,7 @@ struct Trial {
                 row.hash==BEARD ? 3 : row.hash==BODY_HAIR ? 4 : 0;
             if (!alias || (seen&(1u<<alias))) return false;
             seen|=1u<<alias;
-            row.hash=LABELS[alias];
+            if (!nativeLabels) row.hash=LABELS[alias];
             groups[i]=Cell(&row);
         }
         slot=roots.data;
@@ -90,18 +90,19 @@ struct Trial {
     void arrange() {
         U ids[SHOP_COUNT]{};
         const U visible=visits.arrange(ids,settings::current.visitedOnly);
-        const U offset=home.hash==ROOT ? 2u : 3u;
+        const U baseRows=home.hash==ROOT ? 2u : 3u;
         for (U i=0;i<SHOP_COUNT;++i)
-            groups[offset+i]=i<visible ? Cell(&entries[ids[i]]) : 0;
-        home.children.count=home.children.capacity=WORD(offset+visible);
+            groups[baseRows+i]=i<visible ? Cell(&entries[ids[i]]) : 0;
+        home.children.count=home.children.capacity=WORD(baseRows+visible);
         compact.ready=false;
         if (visible && !compact.build(home,groups,entries))
             trace("sorted compact unavailable actor=%08X",home.hash);
-        trace("salon order root=%08X visible=%u limited=%d",home.hash,visible,int(settings::current.visitedOnly));
+        trace("salon order root=%08X visible=%u limited=%d",home.hash,visible,
+            int(settings::current.visitedOnly));
     }
 
     // 完整构建后一次替换根引用。
-    bool swap(bool install) const {
+    bool swap(bool install) {
         return install ? exchangeRoot(original,Cell(&home)) : exchangeRoot(Cell(&home),original);
     }
 
@@ -126,7 +127,7 @@ inline bool catalogSettled() {
 }
 inline U installedLabels{};
 constexpr U LABEL_COUNT=U(std::size(LABELS))+SHOP_COUNT-1;
-constexpr U labelAt(U i) {
+inline U labelAt(U i) {
     return i<std::size(LABELS) ? LABELS[i] : entryKey(i-U(std::size(LABELS))+1);
 }
 inline void clearLabels() {
@@ -162,7 +163,7 @@ inline bool enableTrial(const Sources& src,U actor=LUCIA) {
     auto* next=new(memory) Trial{};
     const bool prepared=next->prepare(src,actor);
     if (prepared) next->arrange();
-    if (!prepared || !installLabels() || !next->swap(true)) {
+    if (!prepared || (!nativeLabels && !installLabels()) || !next->swap(true)) {
         if (!trial && !jasonTrial) clearLabels();
         trace("salon installation refused actor=%08X root=%08X kind=%08X rows=%u",
             actor,next->home.hash,next->home.kind,U(next->home.children.count));
@@ -170,7 +171,7 @@ inline bool enableTrial(const Sources& src,U actor=LUCIA) {
         return false;
     }
     installed=next;
-    trace("salon installed actor=%08X stores=%u",actor,U(next->home.children.count)-(actor==LUCIA ? 2u : 3u));
+    trace("salon installed actor=%08X rows=%u",actor,U(next->home.children.count));
     return true;
 }
 
@@ -185,6 +186,13 @@ inline void installCatalog(Cell now,bool retry) {
     if (!base || !meditation::copyField(base+MANAGER,manager) || !manager ||
         !meditation::copyField(manager+0x10,list) || !src.find(list)) {
         if (retry) trace("home catalog unavailable");
+        return;
+    }
+    if (!settings::current.salonEnabled) {
+        if (refusedLucia!=~Cell(0) || refusedJason!=~Cell(0)) {
+            refusedLucia=refusedJason=~Cell(0);
+            trace("salon disabled");
+        }
         return;
     }
     if (!trial && src.home.data && src.salon.data && refusedLucia!=src.home.data) {

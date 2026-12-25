@@ -21,7 +21,10 @@ void nativeInit(Cell n) { mockId = n; argcNative = 0; }
 void nativePush64(Cell n) { assert(argcNative < 8); mockArgs[argcNative++] = n; }
 void* getGameBase() { return nullptr; }
 BOOL memRead(const void*, void*, size_t) { return FALSE; }
-int hookInstall(HMODULE, void*, void*, void**, const void*, int) { return 0; }
+namespace runtime {
+int installHook(HMODULE, void*, void*, void**, const void*, int) { return 0; }
+BOOL watchNative(Cell, void (*)(Cell, const Cell*, int, const Cell*)) { return TRUE; }
+} // namespace runtime
 void unloadHandlerRegister(HMODULE, void (*)()) {}
 Cell* nativeCall();
 #include "menu.h"
@@ -192,11 +195,11 @@ int homeFocusCalls{};
 bool rejectRequest{};
 Cell expectedModel{},expectedCatalog{0xF5244559};
 void blockGameInput(std::uint32_t mask) { assert(mask==3); }
-void* scriptStatics(U id,U module) {
-    static Cell storage{};
-    return id==123 && module==0x08D17348 ? &storage : nullptr;
+namespace runtime {
+bool hasModule(U id,U module) {
+    return id==123 && module==0x08D17348;
 }
-BOOL scriptFunctionCall(U module,U offset,const Cell* args,int n,Cell* ret,int results) {
+BOOL callScript(U module,U offset,const Cell* args,int n,Cell* ret,int results) {
     assert(module==0x08D17348);
     if (offset==0x78577E) {
         assert(n==2 && args[0]==expectedModel && results==0);
@@ -226,6 +229,7 @@ BOOL scriptFunctionCall(U module,U offset,const Cell* args,int n,Cell* ret,int r
     assert(false);
     return FALSE;
 }
+} // namespace runtime
 #include "mirror-probe.h"
 
 namespace mirrortest {
@@ -516,6 +520,22 @@ void testMirror() {
     assert(testLabels.at(entryKey(1))=="Bellissima" && testLabels.at(entryKey(17))=="Lori Scott");
     clearLabels();
     assert(testLabels.empty());
+
+    // VISE 原生标签：门店键改用游戏标签哈希，基础行保留原始哈希，不写入任何文本覆盖。
+    nativeLabels=true;
+    assert(entryKey(0)==STORES[0].label && entryKey(SHOP_COUNT-1)==STORES[SHOP_COUNT-1].label);
+    for (U i=0;i<SHOP_COUNT;++i) assert(shopIndex(STORES[i].label)==i && shopIndex(entryKey(i))==i);
+    assert(shopIndex(HAIR)==SHOP_COUNT && shopIndex(LABELS[0])==SHOP_COUNT);
+    Trial natural{};
+    assert(natural.prepare(src,LUCIA));
+    assert(natural.homeRows[0].hash==HAIR && natural.homeRows[1].hash==MAKEUP);
+    assert(natural.entries[0].hash==STORES[0].label && natural.entries[SHOP_COUNT-1].hash==STORES[SHOP_COUNT-1].label);
+    assert(natural.groups[2]==Cell(&natural.entries[0]));
+    testLabels.clear(); installedLabels=0;
+    assert(enableTrial(src,LUCIA) && testLabels.empty() && trial && homePtr==Cell(&trial->home));
+    detachCatalog();
+    assert(!trial && homePtr==Cell(&homeRoot) && testLabels.empty());
+    nativeLabels=false;
 
     // 目录源识别：任意一组角色目录完整即可。
     Catalog catalogs[4]{};
@@ -1025,9 +1045,10 @@ void testDataDirectory() {
     assert(settings::file==root+L"\\settings.ini");
     auto options=settings::current;
     options.visitedOnly=true;
+    options.salonEnabled=false;
     options.lightLevel=7;
     assert(settings::save(options) && settings::loadFrom(parent));
-    assert(settings::current.visitedOnly && settings::current.lightLevel==7);
+    assert(settings::current.visitedOnly && !settings::current.salonEnabled && settings::current.lightLevel==7);
     mirror::VisitBook book{};
     book.load();
     assert(book.path==root+L"\\salon.ini" && book.remember(2));
@@ -1069,6 +1090,11 @@ int main() {
     assert(current.visitedOnly && read(L"Salon",L"VisitedOnly",L"")==L"1");
     menu::change(-1);
     assert(!current.visitedOnly);
+    menu::row=menu::SalonList;
+    menu::change(1);
+    assert(!current.salonEnabled && read(L"Salon",L"Enabled",L"")==L"0");
+    menu::change(-1);
+    assert(current.salonEnabled);
     menu::row=menu::Meditation;
     menu::blockRadioActions();
     assert(blockedActions == 5);
@@ -1119,14 +1145,29 @@ int main() {
     menu::handle(VK_RETURN);
     assert(!current.enabled);
     assert(current.rideEnabled && menu::value(menu::Ride) == "已开启");
-    menu::handle(VK_DOWN);
+    // 家庭镜子为独立分组，快速冥想只保留启用开关。
+    menu::row = menu::Salon;
     menu::handle(VK_RETURN);
-    menu::handle('K');
-    assert(current.key[0] == 'K');
+    assert(menu::visible(menu::SalonList) && menu::visible(menu::SalonMode));
     menu::handle(VK_DOWN);
+    assert(menu::row == menu::SalonList);
+    menu::handle(VK_RETURN);
+    assert(!current.salonEnabled && !menu::value(menu::SalonList).empty());
+    menu::handle(VK_RETURN);
+    assert(current.salonEnabled);
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::SalonMode);
     menu::handle(VK_RIGHT);
-    assert(current.useY);
-    assert(menu::value(menu::Gamepad) == "Y");
+    assert(current.visitedOnly && read(L"Salon", L"VisitedOnly", L"") == L"1");
+    menu::handle(VK_LEFT);
+    assert(!current.visitedOnly);
+    menu::row = menu::Meditation;
+    menu::handle(VK_RETURN);
+    assert(!menu::visible(menu::Enabled));
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::Enabled));
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::Enabled);
     menu::row = menu::Ride;
     menu::handle(VK_GAMEPAD_A);
     menu::handle(VK_GAMEPAD_DPAD_DOWN);
@@ -1173,8 +1214,8 @@ int main() {
     assert(!current.enabled);
     menu::handle(VK_RETURN);
     menu::handle(VK_RETURN);
-    assert(current.enabled && !current.useY && current.menu == (CTRL | '8'));
-    assert(current.rideEnabled && menu::value(menu::Gamepad) == "X");
+    assert(current.enabled && current.menu == (CTRL | '8'));
+    assert(current.rideEnabled && current.salonEnabled && !current.visitedOnly);
     assert(current.key[0] == 'E' && current.right == 180 && current.bottom == 43);
     assert(read(L"General", L"Menu", L"") == L"CTRL+8");
     assert(!current.lightLevel && current.english && readEnglish());

@@ -15,10 +15,10 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 
 ## 安装
 
-已在 Windows x64、GTA VI Xbox Series 1.0.2.1、[Vodka](https://github.com/skuza-oss/vodka) 和 [ViceHook 0.29.2](https://github.com/0x000NULL/vicehook/releases/tag/v0.29.2) 环境下测试。
+已在 Windows x64、GTA VI Xbox Series 1.0.2.1、[Vodka](https://github.com/skuza-oss/vodka) 以及 [ViceHook](https://github.com/0x000NULL/vicehook) / [VISE](https://github.com/letilav0/VISE) 环境下测试。
 
-1. 按照 [ViceHook 安装说明](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) 配置启动器，启用原生模组加载。
-2. 从本仓库的 Releases 下载压缩包，将其中的 `LittleViceTweaks.asi`解压到启动器的 `mods` 目录。
+1. 使用 [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) 或 [VISE](https://github.com/letilav0/VISE) 启用原生模组加载；VISE 请在 `vise.ini` 中启用 overlay。
+2. 从本仓库的 Releases 下载压缩包，将其中的 `LittleViceTweaks.asi` 解压到 ViceHook 的 `mods` 目录或 VISE 的 `plugins` 目录。
 3. 启动游戏，按 **Ctrl + 8** 打开设置菜单。
 
 ## 功能详情
@@ -97,7 +97,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-生成的压缩包为 `dist/LittleViceTweaks-v1.0.0.zip`。
+生成的压缩包为 `dist/LittleViceTweaks-v1.1.0.zip`。
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) 提供插件加载、输入和绘制接口。
 - 车辆和灯光接口编号来自 [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h) 引用的 [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），本项目改用 C ABI 调用。

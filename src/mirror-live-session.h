@@ -1,5 +1,6 @@
 #pragma once
 #include "mirror-live.h"
+#include "runtime/input-block.h"
 
 namespace mirror {
 enum class LivePhase { Idle, Loading, Shopping, Returning, Restoring };
@@ -74,7 +75,7 @@ struct LiveSalon {
         const Cell select[]{binding.model,row};
         Cell ignored{};
         SelectionSnapshot selected{};
-        if (!scriptFunctionCall(SALON_MODULE,SELECT_ROW,select,2,&ignored,0) ||
+        if (!runtime::callScript(SALON_MODULE,SELECT_ROW,select,2,&ignored,0) ||
             epoch!=shopEpoch || !shopStarted || unboundEpoch==epoch ||
             !readSelectionModel(binding.model,selected) || selected.key!=target.root() ||
             selected.catalog!=target.home || selected.indexB!=row || selected.indexA!=0 ||
@@ -84,7 +85,7 @@ struct LiveSalon {
         }
         // 主页只有一个分类，第二个位置参数为 0，与原生返回回调顺序一致。
         const Cell focus[]{binding.page,row,0};
-        const BOOL ok=scriptFunctionCall(SALON_MODULE,PAGE_FOCUS,focus,3,&ignored,0);
+        const BOOL ok=runtime::callScript(SALON_MODULE,PAGE_FOCUS,focus,3,&ignored,0);
         trace("home focus store=%08X row=%u pageOk=%d",entryKey(target.index),row,int(ok));
     }
 
@@ -134,7 +135,7 @@ struct LiveSalon {
         }
         const Cell args[]{binding.model,1};
         Cell ignored{};
-        const BOOL ok=scriptFunctionCall(SALON_MODULE,REBUILD_CURRENT,args,2,&ignored,0);
+        const BOOL ok=runtime::callScript(SALON_MODULE,REBUILD_CURRENT,args,2,&ignored,0);
         SelectionSnapshot after{};
         const bool same=ok && epoch==shopEpoch && shopStarted && unboundEpoch!=epoch &&
             readSelectionModel(binding.model,after) && after.catalog==state.catalog &&
@@ -177,7 +178,7 @@ struct LiveSalon {
         if (!deadline) deadline=now+10000;
         next=0;
         if (now>=deadline) return reset("entry not ready",true);
-        blockGameInput(3);
+        runtime::blockGameInput(3);
         if (!trade.confirmed || trade.epoch!=current) return;
         MenuFields menu{};
         if (!meditation::copyField(view.slots[28]+8,menu) || !LiveQuery::ready(menu) || !salonHost()) return;
@@ -220,7 +221,7 @@ struct LiveSalon {
         const bool returning=!home && state.nodeType==0x2E1C && state.key==target.root() && !state.extra;
         if (returning) {
             trace("live root epoch=%u catalog=%08X phase=%u",epoch,state.catalog,U(phase));
-            if (!blocked) blockGameInput(3);
+            if (!blocked) runtime::blockGameInput(3);
             if (phase==LivePhase::Loading && !query.done(menu)) {
                 if (now>=deadline) reset("return during query timeout",true);
                 return;
@@ -232,7 +233,7 @@ struct LiveSalon {
         }
         if (phase==LivePhase::Shopping) return;
         if (now>=deadline) return reset("query timeout",true);
-        if (!blocked) blockGameInput(3);
+        if (!blocked) runtime::blockGameInput(3);
         if (phase==LivePhase::Returning) {
             if (blocked || !LiveQuery::ready(menu) || !salonHost()) return;
             if (state.key!=target.root() || state.extra || !startHome(now,menu))

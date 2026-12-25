@@ -119,7 +119,7 @@ inline void install(HMODULE module) {
     slot = reinterpret_cast<const volatile U*>(base + 0x88CD820);
     count = reinterpret_cast<const volatile U*>(base + 0x88CD814);
     emit = reinterpret_cast<Emit>(base + 0x3C34B80);
-    installed = hookInstall(module, base + 0x41AA50, reinterpret_cast<void*>(beginLights),
+    installed = runtime::installHook(module, base + 0x41AA50, reinterpret_cast<void*>(beginLights),
         reinterpret_cast<void**>(&original), BEGIN, sizeof BEGIN) > 0;
     if (installed) unloadHandlerRegister(module, shutdown);
     enabled = installed;

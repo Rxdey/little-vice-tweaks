@@ -22,7 +22,7 @@ bool checkHost() {
     if (!nativeExists(THREAD_ID) || !nativeExists(SCRIPT_HASH)) return false;
     const U id = U(headlights::call(THREAD_ID)[0]);
     return id && U(headlights::call(SCRIPT_HASH)[0])==0x5B5EEFFE &&
-        scriptStatics(id,0) && scriptStatics(id,0x0E8E47D1);
+        runtime::hasModule(id,0) && runtime::hasModule(id,0x0E8E47D1);
 }
 
 #include "ride-submit.h"

@@ -118,7 +118,7 @@ struct LiveQuery {
         }
         const Cell args[]{manager,0};
         Cell result{};
-        const BOOL ok=scriptFunctionCall(SALON_MODULE,0x85F4AE,args,2,&result,1);
+        const BOOL ok=runtime::callScript(SALON_MODULE,0x85F4AE,args,2,&result,1);
         trace("live query manager=%llX generation=%u ok=%d result=%llX",manager,generation,int(ok),result);
         if (ok && result) return true;
         MenuFields after{};

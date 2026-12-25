@@ -13,6 +13,6 @@ inline bool salonHost() {
     const U id=thread ? U(*thread) : 0;
     nativeInit(HASH);
     const auto script=nativeCall();
-    return id && script && U(*script)==0x5B5EEFFE && scriptStatics(id,SALON_MODULE);
+    return id && script && U(*script)==0x5B5EEFFE && runtime::hasModule(id,SALON_MODULE);
 }
 }

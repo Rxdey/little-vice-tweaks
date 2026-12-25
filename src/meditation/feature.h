@@ -57,6 +57,7 @@ bool initialize() {
     keyboardModeAvailable = nativeExists(KEYBOARD_MODE) != FALSE;
     return getGameVersion() == 1794606036 && nativeExists(GAMEPLAY_CAMERA) &&
            nativeExists(REMOVE_ACTION) && nativeExists(CREATE_ACTION) &&
-           nativeWatch(REMOVE_ACTION, observeInstance) && nativeWatch(CREATE_ACTION, observeInstance);
+           runtime::watchNative(REMOVE_ACTION, observeInstance) &&
+           runtime::watchNative(CREATE_ACTION, observeInstance);
 }
 }

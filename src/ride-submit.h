@@ -28,7 +28,7 @@ void replaceRide(Cell now, Cell sent, Cell service, const orderProbe::Snapshot& 
     // App 确认取消走 slot 9，参数 1。该分支安排原版取消状态，后续帧才清空对象。
     const Cell args[]{service, 1};
     Cell result{};
-    const BOOL called = scriptFunctionCall(0x0E8E47D1,0x3E54B3,args,2,&result,1);
+    const BOOL called = runtime::callScript(0x0E8E47D1,0x3E54B3,args,2,&result,1);
     trace(now,"ride cancel call=%d result=%u",int(called),U(result));
     if (!called) return scriptCallFailed(now);
     if (U(result) != 1) return cancelRide(now,"game rejected cancellation");
@@ -69,7 +69,7 @@ void submitRide(Cell now, Cell sent) {
     // 0e8e47d1:2698a4 原生入口自行报价。失败不重试，避免重复提交。
     const auto args = rideInput::orderArgs(service,point);
     Cell result{};
-    const auto outcome = rideInput::submit(scriptFunctionCall,args,result);
+    const auto outcome = rideInput::submit(runtime::callScript,args,result);
     trace(now,"ride call=%d result=%u",outcome!=rideInput::Outcome::Failed,U(result));
     if (outcome==rideInput::Outcome::Failed) return scriptCallFailed(now);
     availability::observeUntil = now + 10000;

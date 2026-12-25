@@ -82,7 +82,7 @@ struct SwitchTrial {
         Cell ignored{};
         trace("C2 rebuild key=%08X model=%llX view=%llX",key,home.model,home.view);
         if (captureFile && std::fflush(captureFile)) trace("C2 flush failed");
-        if (!scriptFunctionCall(SALON_MODULE,BUILD_TREE,args,3,&ignored,0)) {
+        if (!runtime::callScript(SALON_MODULE,BUILD_TREE,args,3,&ignored,0)) {
             trace("C2 build failed");
             return false;
         }
@@ -92,7 +92,7 @@ struct SwitchTrial {
             trace("C2 verification failed key=%llX items=%llX",after.modelKey,after.items);
             return false;
         }
-        if (!scriptFunctionCall(SALON_MODULE,REFRESH_VIEW,&after.view,1,&ignored,0)) {
+        if (!runtime::callScript(SALON_MODULE,REFRESH_VIEW,&after.view,1,&ignored,0)) {
             trace("C2 refresh failed");
             return false;
         }

@@ -181,7 +181,7 @@ bool install(HMODULE module) {
         !copyField(base+0x22ADAC9,bytes) || std::memcmp(bytes,PIN_DATA,sizeof PIN_DATA) ||
         !copyField(base+0xD8A770,bytes) || std::memcmp(bytes,ACTIVE_CHECK,sizeof ACTIVE_CHECK)) return false;
     unloadHandlerRegister(module,unload);
-    return hookInstall(module,reinterpret_cast<void*>(base+0x2324020),reinterpret_cast<void*>(camera),
+    return runtime::installHook(module,reinterpret_cast<void*>(base+0x2324020),reinterpret_cast<void*>(camera),
         reinterpret_cast<void**>(&original),CAMERA,sizeof CAMERA)>0;
 }
 }

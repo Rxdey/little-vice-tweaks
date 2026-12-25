@@ -3,11 +3,11 @@
 #include "menu-input.h"
 
 namespace menu {
-enum Row { Meditation, Enabled, HoldKey, Gamepad, Finish, Right, Bottom, Lighting, Light, Ride, RideEnabled, General, MenuKey, Language, SalonMode, Reset, Count };
+enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, General, MenuKey, Language, Reset, Count };
 inline Row row = Meditation;
 inline bool expanded[Count]{};
 constexpr Row group(Row item) {
-    return item < Lighting ? Meditation : item < Ride ? Lighting : item < General ? Ride : General;
+    return item < Lighting ? Meditation : item < Ride ? Lighting : item < Salon ? Ride : item < General ? Salon : General;
 }
 inline bool visible(Row item) { return group(item) == item || expanded[group(item)]; }
 inline void move(int direction) {
@@ -21,38 +21,32 @@ inline bool swallowFrame{};
 constexpr ui::Label NAMES[]{
     {"快速冥想", "Quick Meditation"},
     {"启用快速冥想", "Enable Quick Meditation"},
-    {"长按键", "Hold key"},
-    {"手柄按键", "Controller button"},
-    {"立即完成", "Finish shortcut"},
-    {"距右侧", "Right margin"},
-    {"距底部", "Bottom margin"},
     {"车辆灯光", "Vehicle Lights"},
     {"车前补光（实验）", "Extra lighting (beta)"},
     {"坐我行", "RydeMe"},
     {"启用地图叫车", "Enable map rides"},
+    {"家庭镜子", "Home Mirror"},
+    {"沙龙列表", "Salon list"},
+    {"沙龙解锁方式", "Salon access"},
     {"通用设置", "General"},
     {"菜单快捷键", "Menu shortcut"},
     {"语言 / Language", "Language / 语言"},
-    {"沙龙解锁方式", "Salon access"},
     {"恢复默认设置", "Restore defaults"},
 };
 constexpr ui::Label GROUP_HELP{"确认展开或收起，收起后功能保持原设置。", "Confirm to expand or collapse this group."};
 constexpr ui::Label HELP[]{
     GROUP_HELP,
     {"关闭后不再查找冥想对象，也不会响应完成按键。", "Turn off to disable both finish shortcuts."},
-    {"按回车，再按 A 至 Z 中的一个字母。长按 1 秒完成。", "Press Enter, then A–Z. Hold for 1 second to finish."},
-    {"左右切换按键。长按 1 秒完成，松开取消。", "Hold for 1 second. Release early to cancel."},
-    {"按回车录入组合键，无需长按。", "Press Enter to set the instant finish shortcut."},
-    {"左右调整。数值越大，按钮越靠左。", "Higher values move the prompt left."},
-    {"左右调整。数值越大，按钮越靠上。", "Higher values move the prompt up."},
     GROUP_HELP,
     {"左右切换补光档位。", "Use left or right to adjust lighting."},
-    {"在地图上直接叫普通车，无需打开手机。", "Request a standard ride from the map."},
+    GROUP_HELP,
     {"设置目的地后，长按 T 或手柄 Y 一秒叫车。", "Set a waypoint, then hold T or Y for 1 second."},
+    GROUP_HELP,
+    {"关闭后在家庭镜子中不注入沙龙列表，恢复原版镜子（可能避免卡顿）。", "Turn off to restore the vanilla home mirror without the salon list (may avoid the pause)."},
+    {"访问模式下，到店打开服务菜单即可解锁。", "Visit a salon and open its menu to unlock it."},
     GROUP_HELP,
     {"按回车录入打开或关闭本菜单的组合键。", "Press Enter to change the menu shortcut."},
     {"左右切换语言，立即生效。", "Use left or right to switch languages instantly."},
-    {"访问模式下，到店打开服务菜单即可解锁。", "Visit a salon and open its menu to unlock it."},
     {"恢复所有设置，包括语言和快捷键。", "Reset all settings, including language and shortcuts."},
 };
 static_assert(std::size(NAMES) == Count && std::size(HELP) == Count);
@@ -62,15 +56,12 @@ inline std::string value(Row item) {
     switch (item) {
     case Meditation:
     case Enabled: return o.enabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
-    case HoldKey: return o.key;
-    case Gamepad: return o.useY ? "Y" : "X";
-    case Finish: return settings::label(o.finish);
-    case Right: return std::to_string(o.right);
-    case Bottom: return std::to_string(o.bottom);
     case Lighting:
     case Light: return o.lightLevel ? std::to_string(o.lightLevel) + ui::text(" 档", "") : ui::text("关闭", "Off");
     case Ride:
     case RideEnabled: return o.rideEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case Salon:
+    case SalonList: return o.salonEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
     case SalonMode: return o.visitedOnly ? ui::text("访问后解锁", "Visited only") : ui::text("全部解锁", "All salons");
     case Language: return o.english ? "English" : "简体中文";
     case General:
@@ -92,14 +83,9 @@ inline void apply(const settings::Options& next) {
 
 inline void capture(unsigned combo) {
     auto next = settings::current;
-    if (row == HoldKey) {
-        if (combo < 'A' || combo > 'Z') { message = ui::text("请直接按一个英文字母。", "Press a single letter from A to Z."); return; }
-        next.key[0] = char(combo);
-    } else {
-        if (!settings::valid(combo)) { message = ui::text("请使用修饰键和字母、数字或 F1 至 F12。", "Use a modifier with a letter, digit or F1–F12."); return; }
-        (row == MenuKey ? next.menu : next.finish) = combo;
-        if (next.menu == next.finish) { message = ui::text("两个快捷键不能相同，请重新输入。", "Choose a different shortcut for each action."); return; }
-    }
+    if (!settings::valid(combo)) { message = ui::text("请使用修饰键和字母、数字或 F1 至 F12。", "Use a modifier with a letter, digit or F1–F12."); return; }
+    next.menu = combo;
+    if (next.menu == next.finish) { message = ui::text("两个快捷键不能相同，请重新输入。", "Choose a different shortcut for each action."); return; }
     apply(next);
 }
 
@@ -108,10 +94,8 @@ inline void change(int direction) {
     switch (row) {
     case Enabled: next.enabled = !next.enabled; break;
     case RideEnabled: next.rideEnabled = !next.rideEnabled; break;
-    case Gamepad: next.useY = !next.useY; break;
-    case Right: next.right = std::clamp(next.right + direction, settings::MIN_RIGHT, settings::MAX_RIGHT); break;
-    case Bottom: next.bottom = std::clamp(next.bottom + direction, settings::MIN_BOTTOM, settings::MAX_BOTTOM); break;
     case Light: next.lightLevel = std::clamp(next.lightLevel + direction, 0, settings::MAX_LIGHT_LEVEL); break;
+    case SalonList: next.salonEnabled = !next.salonEnabled; break;
     case SalonMode: next.visitedOnly = !next.visitedOnly; break;
     case Language: next.english = !next.english; break;
     case Reset: mode = Mode::Confirm; return;
@@ -159,10 +143,10 @@ inline bool handle(unsigned combo) {
     } else if (group(row) == row) {
         if (key == VK_RETURN) expanded[row] = !expanded[row];
         if (key == VK_LEFT || key == VK_RIGHT) expanded[row] = key == VK_RIGHT;
-    } else if (pad && key == VK_RETURN && (row == HoldKey || row == MenuKey || row == Finish)) {
+    } else if (pad && key == VK_RETURN && row == MenuKey) {
         message = ui::text("修改键盘快捷键请使用键盘。", "Use the keyboard to change shortcuts.");
     } else if (key == VK_RETURN || ((key == VK_LEFT || key == VK_RIGHT) &&
-               (row == Enabled || row == RideEnabled || row == Gamepad || row == Right || row == Bottom || row == Light || row == SalonMode || row == Language))) {
+               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == Language))) {
         change(key == VK_LEFT ? -1 : 1);
     }
     return true;
@@ -194,8 +178,8 @@ inline void draw(const RECT& bounds) {
         drawText(text.c_str(),x+width-pad,y+.007f,.020f,selected ? INK : GRAY,2);
         y += .046f;
     }
-    const char* help = mode == Mode::Capture ? (row == HoldKey ? ui::text("按一个字母，Esc 取消。", "Press A–Z. Esc cancels.") :
-        ui::text("按 Ctrl、Shift 或 Alt 加主键，Esc 取消。", "Use Ctrl, Shift or Alt with a key. Esc cancels.")) :
+    const char* help = mode == Mode::Capture ?
+        ui::text("按 Ctrl、Shift 或 Alt 加主键，Esc 取消。", "Use Ctrl, Shift or Alt with a key. Esc cancels.") :
         mode == Mode::Confirm ? ui::text("按回车恢复全部默认设置，Esc 取消。", "Confirm to reset all settings. Esc cancels.") : row == Light ? headlights::status() : HELP[row].get();
     drawText(message ? message : help,x+pad,y+.012f,.016f,message ? PINK : GRAY,0);
     drawRect(x+pad,y+.054f,width-2*pad,.001f,0xFFFFFF38);
