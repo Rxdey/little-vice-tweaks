@@ -1,0 +1,1188 @@
+#include <Windows.h>
+#include <cassert>
+#include <cstdio>
+#include <iterator>
+#include <cstdint>
+
+using U = std::uint32_t;
+using Cell = std::uint64_t;
+void logLine(const char* s) { puts(s); }
+void drawText(const char*,float,float,float,U,int) {}
+void drawRect(float,float,float,float,U) {}
+Cell mockId{}, mockArgs[8]{}, mockResult[2]{};
+size_t blockedActions{};
+int argcNative{}, lights{}, mockHour = 20;
+U mockMask = 1;
+float lastPower{}, lastDistance{};
+bool driving = true, inCar = true;
+U getGameVersion() { return 1794606036; }
+BOOL nativeExists(Cell) { return TRUE; }
+void nativeInit(Cell n) { mockId = n; argcNative = 0; }
+void nativePush64(Cell n) { assert(argcNative < 8); mockArgs[argcNative++] = n; }
+void* getGameBase() { return nullptr; }
+BOOL memRead(const void*, void*, size_t) { return FALSE; }
+int hookInstall(HMODULE, void*, void*, void**, const void*, int) { return 0; }
+void unloadHandlerRegister(HMODULE, void (*)()) {}
+Cell* nativeCall();
+#include "menu.h"
+
+int stockChecks{};
+U lastStockCatalog{}, lastStockStore{}, lastStockGroup{};
+bool rejectCreative{};
+Cell* nativeCall() {
+    using namespace headlights;
+    mockResult[0] = mockResult[1] = 0;
+    // 禁止改写价格或解锁状态。
+    assert(mockId!=0x49FBF18A3B499F38 && mockId!=0x8A50F6947A775EB4);
+    if (mockId==0xD790C2F4B1F419C5) {
+        assert(argcNative==5 && !mockArgs[4]);
+        ++stockChecks;
+        lastStockCatalog=U(mockArgs[1]);
+        lastStockStore=U(mockArgs[2]);
+        lastStockGroup=U(mockArgs[3]);
+        if (mockArgs[0]==999) return nullptr;
+        mockResult[0]=rejectCreative && mockArgs[3]==0xCDD02A5D ? 0 : 1;
+        return mockResult;
+    }
+    if (mockId==0x9410969FAAADA3CB) mockResult[0]=123;
+    if (mockId==0xA3D9B69F43D36D80) mockResult[0]=0x5B5EEFFE;
+    if (mockId == menu::DISABLE_CONTROL_ACTION) {
+        assert(argcNative == 3 && mockArgs[0] == 0 && mockArgs[2] == 1);
+        assert(blockedActions < std::size(menu::RADIO_CONTROLS));
+        assert(mockArgs[1] == menu::RADIO_CONTROLS[blockedActions]);
+        ++blockedActions;
+    }
+    if (mockId == HOUR) mockResult[0] = mockHour;
+    if (mockId == PLAYER || (mockId == SEAT && driving)) mockResult[1] = 123;
+    if (mockId == VEHICLE && inCar) mockResult[0] = 456;
+    if (mockId == LIGHT_ACTIVE) {
+        assert(argcNative == 3 && mockArgs[0] == 456 && (mockArgs[2] == BEAM_A || mockArgs[2] == BEAM_B));
+        mockResult[0] = (mockMask & (mockArgs[2] == BEAM_A ? 1 : 2)) != 0;
+    }
+    if (mockId == OFFSET) {
+        assert(argcNative == 4 && mockArgs[0] == 456);
+        mockResult[0] = mockArgs[2] | std::bit_cast<U>(40.f); mockResult[1] = mockArgs[3];
+    }
+    if (mockId == LIGHT) {
+        assert(argcNative == 7 && mockArgs[2] == 255);
+        lastPower = std::bit_cast<float>(U(mockArgs[6]));
+        lastDistance = std::bit_cast<float>(U(mockArgs[0] >> 32));
+        ++lights;
+    }
+    return mockResult;
+}
+
+void testStage() {
+    using namespace lightStage;
+    static U buffer{}, queued{};
+    slot = &buffer;
+    count = &queued;
+    original = [] { buffer ^= 1; queued = 0; };
+    emit = [](const Vector* position, int, int, int, float radius, float power) {
+        assert(reinterpret_cast<Cell>(position) % 16 == 0 && radius > 0 && power > 0);
+        assert((*position)[0] == 40 && (*position)[1] == ZONES[queued].distance);
+        ++queued;
+    };
+    installed = true;
+    enabled = true;
+    beginLights();
+    assert(queued == 0);
+    auto config = settings::current;
+    config.lightLevel = 10;
+    assert(render(config) == State::Active && lights == 0);
+    beginLights();
+    assert(queued == 12);
+    beginLights();
+    assert(queued == 12 && submissions == 2);
+    current.at -= 200;
+    beginLights();
+    assert(!queued);
+    clear();
+    beginLights();
+    assert(!queued);
+    assert(render(config) == State::Active);
+    emit = [](const Vector*, int, int, int, float, float) {};
+    for (int i = 0; i < 3; ++i) beginLights();
+    assert(!enabled && rejected == 3 && !drawing);
+    assert(render(config) == State::Active && lights == 12);
+    lights = 0;
+    shutdown();
+    assert(current.level == 0);
+    installed = false;
+}
+
+void testLights() {
+    testStage();
+    using namespace headlights;
+    for (const auto& profile : PROFILES) assert(profile.count <= int(std::size(ZONES)));
+    for (size_t i = 1; i < std::size(ZONES); ++i) {
+        const auto a = ZONES[i-1], b = ZONES[i];
+        assert(b.distance > a.distance && b.distance - a.distance < a.height + b.height);
+    }
+    auto& o = settings::current;
+    menu::row = menu::Light;
+    assert(render(o) == State::Off);
+    menu::handle(VK_RIGHT);
+    assert(settings::read(L"Headlights", L"Level", L"") == L"1");
+    assert(render(o) == State::Active && lights == 3);
+    assert(lastPower == 5 && lastDistance == 12.6f);
+    mockMask = 0;
+    assert(render(o) == State::Dark && lights == 3);
+    mockMask = 2;
+    mockHour = 6;
+    assert(render(o) == State::Day);
+    mockHour = 18;
+    assert(render(o) == State::Day);
+    mockHour = 19;
+    assert(render(o) == State::Active);
+    assert(settings::read(L"Headlights", L"NightOnly", L"NONE") == L"NONE");
+    driving = false;
+    assert(render(o) == State::Passenger);
+    inCar = false;
+    assert(render(o) == State::OnFoot && lights == 6);
+    menu::row = menu::Light;
+    menu::handle(VK_LEFT);
+    assert(render(o) == State::Off);
+    for (int i = 0; i < 12; ++i) menu::handle(VK_RIGHT);
+    assert(o.lightLevel == settings::MAX_LIGHT_LEVEL);
+    driving = inCar = true;
+    mockMask = 3;
+    assert(render(o) == State::Active && lights == 18 && lastPower == 1900 && lastDistance == 95);
+    mockMask = 0;
+    assert(render(o) == State::Dark && lights == 18);
+    mockMask = 1;
+    float previousDistance = 0;
+    auto levelTest = o;
+    for (int n = 1; n <= settings::MAX_LIGHT_LEVEL; ++n) {
+        levelTest.lightLevel = n;
+        assert(render(levelTest) == State::Active && lastDistance > previousDistance);
+        previousDistance = lastDistance;
+    }
+}
+namespace meditation {
+#include "meditation/hold-input.h"
+}
+using meditation::HoldInput;
+using meditation::Device;
+
+#include "ride-input.h"
+#include "ride-hud.h"
+#include <cstdarg>
+namespace meditation {
+template<class T> bool copyField(Cell address,T& value) {
+    if (!address) return false;
+    std::memcpy(&value,reinterpret_cast<const void*>(address),sizeof(T));
+    return true;
+}
+}
+void showNotification(const char*) {}
+BOOL nativeWatch(Cell,void (*)(Cell,const Cell*,int,const Cell*)) { return TRUE; }
+#include <map>
+std::map<U,std::string> testLabels;
+BOOL textLabelSet(U label,const char* value) { testLabels[label]=value; return TRUE; }
+void textLabelClear(U label) { testLabels.erase(label); }
+int textLabelGet(U label,char* out,int cap) {
+    if (!testLabels.contains(label)) return 0;
+    return std::snprintf(out,cap,"%s",testLabels.at(label).c_str());
+}
+#include "mirror-trial.h"
+int liveRequests{};
+int liveRebuilds{};
+int homeFocusCalls{};
+bool rejectRequest{};
+Cell expectedModel{},expectedCatalog{0xF5244559};
+void blockGameInput(std::uint32_t mask) { assert(mask==3); }
+void* scriptStatics(U id,U module) {
+    static Cell storage{};
+    return id==123 && module==0x08D17348 ? &storage : nullptr;
+}
+BOOL scriptFunctionCall(U module,U offset,const Cell* args,int n,Cell* ret,int results) {
+    assert(module==0x08D17348);
+    if (offset==0x78577E) {
+        assert(n==2 && args[0]==expectedModel && results==0);
+        assert(args[1]==Cell((expectedCatalog==mirror::LUCIA ? 2 : 3)+homeFocusCalls));
+        reinterpret_cast<Cell*>(args[0])[4]=args[1]<<32;
+        return TRUE;
+    }
+    if (offset==0x13BDC4) {
+        assert(n==3 && args[0] && args[1]==Cell((expectedCatalog==mirror::LUCIA ? 2 : 3)+homeFocusCalls) && !args[2] && !results);
+        ++homeFocusCalls;
+        return TRUE;
+    }
+    if (offset==0x78567D) {
+        assert(n==2 && args[0]==expectedModel && args[1]==1 && results==0);
+        assert(U(reinterpret_cast<const Cell*>(args[0])[2])==expectedCatalog);
+        assert(liveRequests==liveRebuilds+1);
+        ++liveRebuilds;
+        return TRUE;
+    }
+    if (offset==0x85F4AE) {
+        assert(n==2 && args[0] && !args[1] && results==1);
+        if (rejectRequest) return FALSE;
+        ++liveRequests;
+        *ret=1;
+        return TRUE;
+    }
+    assert(false);
+    return FALSE;
+}
+#include "mirror-probe.h"
+
+namespace mirrortest {
+using namespace mirror;
+
+constexpr Cell HOME_CONFIG=0x2DF5DFCD00000000ULL, HOME_KIND=0x32;
+constexpr Cell JASON_CONFIG=0x7A5C9E1100000000ULL;
+constexpr Cell STORE_CONFIG=Destination{}.config(), STORE_KIND=Destination{}.kind();
+
+// 测试用最小 GC 对象：头部 + 类型记录 + 数据区。
+struct MockObject {
+    Cell module[12]{}, record[17]{}, object[64]{};
+    Cell init(U id) {
+        module[2]=0x08D17348;
+        module[6]=Cell(record)-id*0x88ULL;
+        record[3]=Cell(id)<<32;
+        record[10]=Cell(module);
+        object[0]=Cell(record);
+        return Cell(object);
+    }
+    // 相对对象数据区（对象 +8）的 64 位字段。
+    Cell& at(U offset) { return object[(8+offset)/8]; }
+};
+
+// 同一份发型目录被引用 18 次，后出现的创意造型仍需保留一次。
+struct HomeFixture {
+    Trial tree{};
+    Cell slot=Cell(&tree.home);
+    Node common{HomeQueryTree::STANDARD},signature{0x1EEA4FDB},hair{HAIR,ROW_KIND},creative{CREATIVE,ROW_KIND};
+    Cell hairGroups[2]{Cell(&signature),Cell(&common)};
+    StoreTree::Item records[9]{};
+    HomeFixture(U actor=LUCIA) {
+        const WORD offset=actor==LUCIA ? 2 : 3;
+        tree.slot=Cell(&slot);
+        common.items={Cell(records),9,9};
+        hair.children={Cell(hairGroups),2,2};
+        tree.home={actor==LUCIA ? ROOT : BARBER_ROOT,LIST_KIND};
+        tree.home.children={Cell(tree.groups),WORD(offset+18),WORD(offset+18)};
+        tree.groups[0]=Cell(&tree.homeRows[0]);
+        tree.groups[1]=Cell(&tree.homeRows[1]);
+        if (offset==3) tree.groups[2]=Cell(&tree.homeRows[2]);
+        for (U i=0;i<SHOP_COUNT;++i) {
+            tree.entries[i]={entryKey(i),LIST_KIND};
+            tree.branches[i][0]=Cell(&hair);
+            tree.branches[i][1]=Cell(&creative);
+            tree.entries[i].children={Cell(tree.branches[i]),WORD(i?2:1),2};
+            tree.groups[offset+i]=Cell(&tree.entries[i]);
+        }
+        assert(tree.compact.build(tree.home,tree.groups,tree.entries));
+    }
+};
+
+void testCompactTree() {
+    HomeFixture f;
+    auto& c=f.tree.compact;
+    assert(c.ready && c.repeats==17 && c.root.children.count==20);
+    assert(c.links[0]==f.tree.groups[0] && c.links[1]==f.tree.groups[1]);
+    assert(c.children[0][0]==Cell(&f.hair) && c.children[1][1]==Cell(&f.creative));
+    assert(c.entries[1].children.count==2 && c.entries[2].children.count==1);
+    assert(c.hair.children.count==1 && c.standard==Cell(&c.preview) && c.preview.items.count==1 &&
+        c.preview.items.data==f.common.items.data && f.common.items.count==9 && f.hair.children.count==2);
+    for (U i=0;i<SHOP_COUNT;++i) {
+        assert(c.links[2+i]==Cell(&c.entries[i]) && c.entries[i].hash==entryKey(i));
+        assert(f.tree.branches[i][0]==Cell(&f.hair));
+    }
+    assert(!f.tree.exchangeRoot(0,Cell(&c.root)) && f.slot==Cell(&f.tree.home));
+    f.common.hash=0;
+    assert(!c.build(f.tree.home,f.tree.groups,f.tree.entries) && !c.ready);
+}
+
+struct MirrorRig {
+    MockObject controller,manager,model,page,node,child,list,stack,scene,tx;
+    MirrorRig() {
+        controller.init(0x2B93);
+        manager.init(0xD79);
+        model.init(0x1451);
+        page.init(0x1892);
+        node.init(0x2E1C);
+        child.init(0x1235);
+        list.init(0xAF58);
+        stack.init(0x4173);
+        scene.init(0x3333);
+        tx.init(0x535D);
+    }
+    void bind(U actor,Cell homeConfig,bool direct=true) {
+        manager.at(0)=0x1111;
+        manager.at(8)=Cell(actor);
+        manager.at(0x10)=Cell(&manager);
+        manager.at(0x38)=Cell(1)<<32;
+        manager.at(0x60)=0x2222;
+        controller.at(0x68)=Cell(model.object);
+        controller.at(0x70)=Cell(page.object);
+        controller.at(0xA8)=0x2222;
+        controller.at(0xE0)=Cell(manager.object);
+        controller.at(0x100)=Cell(scene.object);
+        controller.at(0x168)=homeConfig;
+        controller.at(0x170)=HOME_KIND;
+        controller.at(0x180)=0x1111;
+        model.at(8)=Cell(actor);
+        model.at(0x10)=Cell(node.object);
+        model.at(0x18)=(Cell(3)<<32)|2;
+        model.at(0x28)=Cell(list.object);
+        model.at(0x38)=Cell(stack.object);
+        model.at(0x40)=Cell(0xFFFFFFFF)<<32;
+        list.at(8)=5;
+        stack.at(8)=7;
+        node.at(8)=Cell(child.object);
+        child.at(0)=LABELS[0];
+        page.at(0)=Cell(model.object);
+        page.at(0x40)=direct?Cell(tx.object):0;
+        page.at(0x48)=LIST_ROUTE;
+        tx.at(0x18)=0x2222;
+        tx.at(0x30)=0x1111;
+        tx.at(0x38)=Cell(scene.object);
+        tx.at(0x40)=Cell(model.object);
+        tx.at(0x70)=Cell(manager.object);
+        tx.at(8)=homeConfig;
+        tx.at(0x10)=HOME_KIND;
+    }
+    // 模拟原生库存任务完成：置完成位并递增代次。
+    void finishQuery() {
+        manager.at(0x38)=Cell(5)<<32;
+        manager.at(0x58)+=Cell(1)<<32;
+    }
+    void member(U stock,U catalog) {
+        const Cell args[]{HAIR,catalog,stock,HAIR,0},accepted[]{1};
+        observe(SOURCE_MEMBER,args,5,accepted);
+    }
+};
+
+}
+
+void testMirror() {
+    using namespace mirror;
+    using namespace mirrortest;
+    // 露西亚：保留发型、妆容，追加 18 家门店；沙龙目录子项是各门店共享的分类。
+    Node hair{HAIR,ROW_KIND}, makeup{MAKEUP,ROW_KIND};
+    Cell hairItems[]{1,2}, makeupItems[]{1,2,3};
+    hair.items={Cell(hairItems),2,2};
+    makeup.items={Cell(makeupItems),3,3};
+    Cell homeChildren[]{Cell(&hair),Cell(&makeup)};
+    Node homeRoot{ROOT,LIST_KIND};
+    homeRoot.children={Cell(homeChildren),2,2};
+
+    StoreTree::Item creativeItems[1]{{0x111}};
+    Node creative{CREATIVE,ROW_KIND};
+    creative.items={Cell(creativeItems),1,1};
+    Node branchHair{0x1EEA4FDB,ROW_KIND};
+    Node branches[2]{creative,branchHair};
+    Cell branchLinks[]{Cell(&branches[0]),Cell(&branches[1])};
+    Node salonRoot{ROOT,LIST_KIND};
+    salonRoot.children={Cell(branchLinks),2,2};
+    Cell homePtr=Cell(&homeRoot), salonPtr=Cell(&salonRoot);
+    Sources src{};
+    src.home={Cell(&homePtr),1,1};
+    src.salon={Cell(&salonPtr),1,1};
+
+    testCompactTree();
+    {
+        VisitSignals events{};
+        events.stock(SALON,STORES[4].female,1000);
+        events.bind(1400);
+        assert(events.opened(1800)==4 && events.opened(1801)==SHOP_COUNT);
+        events={};
+        events.homeAt=1000;
+        events.bind(1100);
+        events.stock(BARBER,STORES[2].male,1200);
+        assert(events.opened(1300)==SHOP_COUNT);
+        events={};
+        events.stock(BARBER,STORES[2].male,1000);
+        events.stock(BARBER,STORES[4].male,1020);
+        events.bind(1100);
+        assert(events.opened(1200)==SHOP_COUNT);
+        HomeFixture sorted;
+        settings::current.visitedOnly=true;
+        sorted.tree.arrange();
+        assert(sorted.tree.home.children.count==2 && !sorted.tree.compact.ready);
+        visits.order[7]=1;
+        visits.order[2]=2;
+        sorted.tree.arrange();
+        assert(sorted.tree.position(7)==2 && sorted.tree.position(2)==3 && sorted.tree.position(0)==~0u);
+        assert(sorted.tree.compact.ready && sorted.tree.compact.root.children.count==4);
+        assert(sorted.tree.compact.links[2]==Cell(&sorted.tree.compact.entries[7]));
+        settings::current.visitedOnly=false;
+        sorted.tree.arrange();
+        assert(sorted.tree.home.children.count==20 && sorted.tree.position(16)==2 && visits.order[7]==1);
+        visits={};
+        // 用独立临时文件模拟重载，不访问真实门店记录。
+        wchar_t folder[MAX_PATH]{};
+        assert(GetTempPathW(MAX_PATH,folder));
+        VisitBook persisted{};
+        assert(GetTempFileNameW(folder,L"gtv",0,persisted.path));
+        assert(persisted.remember(6) && persisted.remember(1) && !persisted.remember(6));
+        VisitBook loaded{};
+        wcscpy_s(loaded.path,persisted.path);
+        loaded.readOrders();
+        assert(loaded.order[6]==1 && loaded.order[1]==2 && loaded.last==2);
+        assert(!loaded.remember(1) && loaded.remember(0) && loaded.order[0]==3);
+        assert(DeleteFileW(persisted.path));
+        events={};
+        events.stock(BARBER,STORES[4].male,3000);
+        events.bind(3400);
+        assert(events.opened(3600)==4);
+        events={};
+        events.stock(BARBER,STORES[4].male,3000);
+        events.bind(5100);
+        assert(events.opened(5200)==SHOP_COUNT);
+        events={};
+        events.bind(5000);
+        events.stock(BARBER,STORES[6].male,5250);
+        assert(events.opened(8200)==6);
+        events={};
+        events.bind(5000);
+        assert(events.opened(5200)==SHOP_COUNT);
+        events.stock(SALON,STORES[6].female,5400);
+        assert(events.take(5600)==6 && events.take(5700)==SHOP_COUNT);
+        events={};
+        events.catalog=BARBER;
+        events.catalogAt=2000;
+        events.stock(BARBER,STORES[6].male,2300);
+        events.bind(5900);
+        assert(events.opened(6200)==6);
+    }
+    Trial lucia{};
+    assert(!lucia.prepare(src,HOME_ALT));
+    stockChecks=0; rejectCreative=false; lastStockCatalog=lastStockStore=lastStockGroup=0;
+    assert(lucia.prepare(src,LUCIA));
+    // 每家店预判创意分类一次，参数使用门店库存和角色沙龙目录。
+    assert(stockChecks==SHOP_COUNT && lastStockCatalog==SALON &&
+        lastStockStore==STORES[SHOP_COUNT-1].female && lastStockGroup==CREATIVE);
+    assert(lucia.home.hash==ROOT && lucia.home.children.count==2+SHOP_COUNT);
+    assert(lucia.homeRows[0].hash==LABELS[2] && lucia.homeRows[1].hash==LABELS[1]);
+    assert(hair.hash==HAIR && makeup.hash==MAKEUP);
+    assert(lucia.groups[2]==Cell(&lucia.entries[0]) && lucia.entries[0].hash==entryKey(0));
+    assert(lucia.entries[0].kind==LIST_KIND && lucia.entries[0].hash==LABELS[0]);
+    assert(lucia.entries[0].children.count==2 && lucia.entries[0].children.data==Cell(lucia.branches[0]));
+    assert(lucia.entries[1].hash==entryKey(1));
+    assert(lucia.groups[2+SHOP_COUNT-1]==Cell(&lucia.entries[SHOP_COUNT-1]));
+    assert(homeRoot.children.data==Cell(homeChildren) && homeRoot.children.count==2);
+    // 创意商品全部被门店拒绝时只保留其他分支。
+    rejectCreative=true;
+    Trial filtered{};
+    assert(filtered.prepare(src,LUCIA));
+    assert(filtered.entries[0].children.count==1 && filtered.branches[0][0]==Cell(&branches[1]));
+    rejectCreative=false;
+    // 根引用只交换一次，卸载后还原。
+    assert(lucia.swap(true) && !lucia.swap(true) && homePtr==Cell(&lucia.home));
+    assert(lucia.swap(false) && homePtr==Cell(&homeRoot) && !lucia.swap(false));
+
+    // 杰森：保留发型、胡须、体毛，使用理发目录与男性库存。
+    Node jHair{HAIR,ROW_KIND}, beard{BEARD,ROW_KIND}, body{BODY_HAIR,BODY_HAIR_KIND};
+    Cell jItems[]{1};
+    jHair.items={Cell(jItems),1,1};
+    beard.items={Cell(jItems),1,1};
+    body.items={Cell(jItems),1,1};
+    Cell jHomeChildren[]{Cell(&jHair),Cell(&beard),Cell(&body)};
+    Node jHomeRoot{BARBER_ROOT,LIST_KIND};
+    jHomeRoot.children={Cell(jHomeChildren),3,3};
+    Node jSalonRoot{BARBER_ROOT,LIST_KIND};
+    jSalonRoot.children={Cell(branchLinks),2,2};
+    Cell jHomePtr=Cell(&jHomeRoot), jSalonPtr=Cell(&jSalonRoot);
+    Sources jasonSrc{};
+    jasonSrc.jason={Cell(&jHomePtr),1,1};
+    jasonSrc.barber={Cell(&jSalonPtr),1,1};
+    Trial jason{};
+    assert(!jason.prepare(jasonSrc,LUCIA));
+    stockChecks=0; lastStockCatalog=lastStockStore=lastStockGroup=0;
+    assert(jason.prepare(jasonSrc,HOME_ALT));
+    assert(stockChecks==SHOP_COUNT && lastStockCatalog==BARBER &&
+        lastStockStore==STORES[SHOP_COUNT-1].male && lastStockGroup==CREATIVE);
+    assert(jason.home.children.count==3+SHOP_COUNT);
+    assert(jason.homeRows[0].hash==LABELS[2] && jason.homeRows[1].hash==LABELS[3] && jason.homeRows[2].hash==LABELS[4]);
+    assert(jHair.hash==HAIR && beard.hash==BEARD && body.hash==BODY_HAIR);
+    assert(jason.groups[3]==Cell(&jason.entries[0]) && jason.entries[0].hash==entryKey(0));
+
+    // 本地化：5 个基础标签 + 17 个额外门店。
+    testLabels.clear(); installedLabels=0;
+    testLabels[LABELS[0]]="occupied";
+    assert(!installLabels() && testLabels.size()==1 && testLabels.at(LABELS[0])=="occupied");
+    testLabels.clear();
+    assert(installLabels() && testLabels.size()==LABEL_COUNT);
+    assert(testLabels.at(LABELS[0])=="Au Courant" && testLabels.at(LABELS[3])=="Facial Hair");
+    clearLabels();
+    settings::current.english=false;
+    assert(installLabels() && testLabels.size()==LABEL_COUNT);
+    settings::current.english=true;
+    assert(testLabels.at(LABELS[0])=="先锋时尚" && testLabels.at(LABELS[3])=="胡须");
+    assert(testLabels.at(entryKey(1))=="Bellissima" && testLabels.at(entryKey(17))=="Lori Scott");
+    clearLabels();
+    assert(testLabels.empty());
+
+    // 目录源识别：任意一组角色目录完整即可。
+    Catalog catalogs[4]{};
+    Node catRoots[4]{};
+    Cell catPtrs[4]{};
+    for (int i=0;i<4;++i) { catRoots[i]={catRoots[i].hash,LIST_KIND}; catPtrs[i]=Cell(&catRoots[i]); catalogs[i].roots={Cell(&catPtrs[i]),1,1}; }
+    catalogs[0].id=SALON; catalogs[1].id=LUCIA; catalogs[2].id=BARBER; catalogs[3].id=HOME_ALT;
+    Sources found{};
+    assert(!found.find({Cell(catalogs),1,4}));
+    assert(found.find({Cell(catalogs),2,4}) && found.home.data && found.salon.data && !found.jason.data);
+    assert(found.find({Cell(catalogs),4,4}) && found.jason.data && found.barber.data);
+}
+
+void testMirrorNavigation() {
+    using namespace mirror;
+    for (U actor : {LUCIA,HOME_ALT}) {
+        const U rootKey=actor==LUCIA ? ROOT : BARBER_ROOT;
+        const U rowStart=actor==LUCIA ? 2 : 3;
+        const U firstRow=actor==LUCIA ? HAIR : BEARD;
+        const U entry=entryKey(3);
+        for (bool withKey : {true,false}) {
+            MirrorNavigation nav{};
+            SelectionSnapshot s{};
+            s.catalog=actor;
+            s.model=10;
+            s.page=11;
+            s.manager=12;
+            s.valid=withKey?24:16;
+            const auto settle=[&](Cell now,Cell node,U key,U index,U route=LIST_ROUTE) {
+                s.node=node;
+                s.key=withKey?key:0;
+                s.indexB=index;
+                s.route=route;
+                const auto first=nav.observe(1,now,s);
+                assert(first==MirrorMove::None);
+                return nav.observe(1,now+65,s);
+            };
+            assert(settle(100,1000,rootKey,0)==MirrorMove::None);
+            nav.input(220,true,false);
+            assert(settle(300,1010,firstRow,0,0x66DB07CA)==MirrorMove::None);
+            assert(settle(500,1100,rootKey,0)==MirrorMove::None);
+            assert(settle(700,1100,rootKey,rowStart)==MirrorMove::None);
+            assert(settle(1700,1100,rootKey,rowStart)==MirrorMove::None);
+            if (!withKey) nav.input(1800,true,false);
+            assert(settle(1900,1200,entry,0)==MirrorMove::Enter);
+            assert(settle(2100,1200,entry,1)==MirrorMove::None);
+            assert(settle(2300,1300,MAKEUP,0,0x66DB07CA)==MirrorMove::None);
+            nav.input(2500,false,true);
+            assert(settle(2600,1200,entry,2)==MirrorMove::None);
+            if (!withKey) nav.input(3600,false,true);
+            assert(settle(3700,1100,rootKey,rowStart)==MirrorMove::Return);
+            assert(settle(3900,1100,rootKey,rowStart)==MirrorMove::None);
+            assert(nav.entered==1 && nav.returned==1 && !nav.inside);
+            nav.input(3930,true,false);
+            s.node=1400;
+            s.key=entry;
+            s.valid=24;
+            assert(nav.observe(1,3940,s)==MirrorMove::None);
+            s.node=1100;
+            s.key=rootKey;
+            assert(nav.observe(1,3960,s)==MirrorMove::None);
+            assert(nav.observe(1,4020,s)==MirrorMove::None && !nav.inside);
+            nav.input(4050,true,false);
+            s.node=1200;
+            s.key=withKey?entry:0;
+            assert(nav.observe(2,4100,s)==MirrorMove::None);
+            assert(nav.observe(2,4200,s)==MirrorMove::None);
+            assert(!nav.inside);
+        }
+    }
+}
+
+void testSalonContext() {
+    using namespace mirror;
+    using namespace mirrortest;
+    // --- 菜单发现与控制器反查 ---
+    MockObject menu{}, owner{};
+    menu.init(0xD79);
+    menu.at(0)=0x1111;
+    menu.at(8)=Cell(LUCIA);
+    menu.at(0x60)=0x2222;
+    owner.init(0x2B93);
+    owner.at(0xA8)=0x2222;
+    owner.at(0xE0)=Cell(menu.object);
+    owner.at(0x100)=Cell(menu.object);
+    owner.at(0x168)=HOME_CONFIG;
+    owner.at(0x170)=HOME_KIND;
+    owner.at(0x180)=0x1111;
+    Context probe{};
+    probe.menuAt(Cell(menu.object));
+    assert(probe.found==1 && probe.menus[0]==Cell(menu.object));
+    MockObject other{};
+    other.init(0xD79);
+    other.at(8)=Cell(0x1234);
+    probe.menuAt(Cell(other.object));
+    assert(probe.found==1);
+    probe.ownerAt(Cell(owner.object),Cell(menu.object));
+    assert(probe.owners==1 && probe.matched && probe.controller==Cell(owner.object));
+    // 菜单目录不是家庭镜子时不认定控制器。
+    menu.at(8)=Cell(0x12345678);
+    probe.ownerAt(Cell(owner.object),Cell(menu.object));
+    assert(probe.owners==1 && probe.controller==Cell(owner.object));
+    menu.at(8)=Cell(LUCIA);
+
+    // 反向扫描顺带收集引用管理器的 535D 交易对象。
+    MirrorRig rig;
+    rig.bind(LUCIA,HOME_CONFIG,true);
+    Context scan{};
+    scan.ranges[0]={Cell(rig.tx.object),sizeof rig.tx.object};
+    scan.menus[0]=Cell(rig.manager.object);
+    scan.found=1;
+    scan.reverse=true;
+    scan.chunk();
+    assert(scan.tradeCount==1 && scan.trades[0]==Cell(rig.tx.object));
+    ControllerView view{};
+    TradeSnapshot snapshot{};
+    assert(view.read(Cell(rig.controller.object)) && snapshot.read(Cell(rig.tx.object)) && snapshot.belongs(view));
+    assert(view.bound(true));
+    snapshot.fields[7]=0;
+    assert(!snapshot.belongs(view));
+    // 家庭镜子按 kind 判定，配置名哈希可随角色不同。
+    rig.controller.at(0x170)=0x4;
+    assert(!view.read(Cell(rig.controller.object)) || true);
+    assert(view.read(Cell(rig.controller.object)) && !view.matches(true));
+    rig.controller.at(0x170)=HOME_KIND;
+    rig.controller.at(0x168)=JASON_CONFIG;
+    rig.manager.at(8)=Cell(HOME_ALT);
+    assert(view.read(Cell(rig.controller.object)) && view.matches(true) && !view.matches(false,Destination{HOME_ALT,0}));
+    rig.bind(LUCIA,HOME_CONFIG,true);
+
+    // --- 交易：页面直接引用与扫描回退 ---
+    context={};
+    context.controller=Cell(rig.controller.object);
+    context.trades[0]=Cell(rig.tx.object);
+    context.tradeCount=1;
+    context.rounds=1;
+    shopEpoch=0; shopStarted=0; unboundEpoch=0; storeChecks=storeHits=0; watchedStock=0;
+    observeShop(BIND,SHOP,0,1000);
+    const U firstEpoch=shopEpoch.load();
+    assert(firstEpoch==1 && shopStarted==1000);
+    TradeProbe direct{};
+    direct.step(1000);
+    assert(direct.confirmed && direct.completed==1 && context.running==false);
+
+    // 无直接页面引用时退回扫描候选，确认后才生效。
+    MirrorRig scanRig;
+    scanRig.bind(HOME_ALT,JASON_CONFIG,false);
+    context={};
+    context.controller=Cell(scanRig.controller.object);
+    context.trades[0]=Cell(scanRig.tx.object);
+    context.tradeCount=1;
+    context.rounds=1;
+    observeShop(BIND,SHOP,0,2000);
+    TradeProbe fallback{};
+    fallback.step(2000);
+    assert(fallback.candidate==Cell(scanRig.tx.object) && !fallback.confirmed);
+    fallback.step(2200);
+    assert(fallback.confirmed && fallback.completed==1);
+    observeShop(UNBIND,SHOP,0,2300);
+    assert(unboundEpoch==shopEpoch.load() && shopStarted==0);
+
+    // --- 完整会话：两位角色、多门店切换、返回恢复 ---
+    const auto runSession=[&](U actor,Cell homeConfig,bool direct) {
+        HomeFixture fixture(actor);
+        Trial& actorTrial=fixture.tree;
+        trial=actor==LUCIA ? &actorTrial : nullptr;
+        jasonTrial=actor==HOME_ALT ? &actorTrial : nullptr;
+        MirrorRig r;
+        r.bind(actor,homeConfig,direct);
+        r.model.at(0x30)=Cell(r.list.object);
+        r.list.at(8)=actor==LUCIA ? 20 : 21;
+        context={};
+        context.controller=Cell(r.controller.object);
+        context.trades[0]=Cell(r.tx.object);
+        context.tradeCount=1;
+        context.rounds=1;
+        context.searched=true;
+        storeChecks=storeHits=0; watchedStock=0;
+        liveSalon={}; trade={};
+        sessionWatches=true;
+        observeShop(BIND,SHOP,0,3000);
+        const U epoch=shopEpoch.load();
+        TradeProbe checkTrade{};
+        trade=checkTrade;
+        trade.step(3000);
+        if (!direct) trade.step(3200);
+        assert(trade.confirmed && trade.epoch==epoch);
+
+        // 中途写入失败时回滚已改字段。
+        ControllerView ownerView{};
+        assert(ownerView.read(Cell(r.controller.object)) && ownerView.bound(true));
+        const Destination d0{actor,0}, d1{actor,1};
+        LiveBinding conflict{};
+        assert(conflict.prepare(context.controller,Cell(r.tx.object),ownerView,d0));
+        r.tx.at(0x10)=7;
+        assert(!conflict.apply() && r.tx.at(0x10)==7 && r.controller.at(0x168)==homeConfig &&
+            r.tx.at(8)==homeConfig && r.manager.at(8)==Cell(actor));
+        r.tx.at(0x10)=HOME_KIND;
+        assert(ownerView.read(Cell(r.controller.object)) && ownerView.bound(true));
+
+        const U catalog=actor==LUCIA ? SALON : BARBER;
+        expectedModel=Cell(r.model.object);
+        expectedCatalog=actor;
+        LiveSalon session{};
+        r.child.at(0)=LABELS[0];
+        // 原生查询后只复用完整分类页，缺行及创意分类必须重建。
+        session.target=d0;
+        SelectionSnapshot snapshot{};
+        assert(readSelectionModel(expectedModel,snapshot));
+        snapshot.indexB=0;
+        assert(!session.canKeepCategories(snapshot));
+        r.list.at(8)=1;
+        assert(session.canKeepCategories(snapshot));
+        snapshot.key=entryKey(1);
+        session.target=d1;
+        r.list.at(8)=2;
+        assert(!session.canKeepCategories(snapshot));
+        r.list.at(8)=actor==LUCIA ? 20 : 21;
+        session.step(3000,false);
+        session.step(3050,false);
+        assert(session.phase==LivePhase::Loading && liveRequests==1);
+        assert(r.controller.at(0x168)==d0.config() && r.controller.at(0x170)==d0.kind());
+        assert(r.tx.at(8)==d0.config() && r.tx.at(0x10)==d0.kind());
+        assert(r.manager.at(8)==Cell(d0.inventory()));
+        assert(r.model.at(8)==Cell(actor));
+        r.finishQuery();
+        r.member(d0.stock(),catalog);
+        assert(storeChecks==1 && storeHits==1);
+        session.step(3100,true);
+        assert(liveRebuilds==0);
+        session.step(3200,false);
+        assert(liveRebuilds==1);
+        r.child.at(0)=HAIR;
+        session.step(3300,false);
+        assert(session.phase==LivePhase::Shopping);
+        r.child.at(0)=actor==LUCIA ? ROOT : BARBER_ROOT;
+        session.step(3400,false);
+        assert(session.phase==LivePhase::Returning && r.controller.at(0x168)==homeConfig);
+        assert(r.tx.at(8)==homeConfig && r.tx.at(0x10)==HOME_KIND && r.manager.at(8)==Cell(actor));
+        assert(r.model.at(8)==Cell(actor));
+        session.step(3500,false);
+        assert(liveRequests==2);
+        assert(fixture.slot==Cell(&actorTrial.compact.root));
+        r.finishQuery();
+        session.step(3550,true);
+        assert(fixture.slot==Cell(&actorTrial.home) && liveRebuilds==1);
+        session.step(3600,false);
+        assert(liveRebuilds==2 && !session.busy() && !session.failedEpoch);
+        assert(homeFocusCalls==1);
+
+        // 同一轮镜子切换到第二家门店：库存、配置与交易都使用新门店。
+        r.child.at(0)=entryKey(1);
+        session.step(3700,false);
+        assert(session.phase==LivePhase::Loading && liveRequests==3);
+        assert(r.controller.at(0x168)==d1.config() && r.tx.at(8)==d1.config());
+        assert(r.manager.at(8)==Cell(d1.inventory()) && r.model.at(8)==Cell(actor));
+        r.finishQuery();
+        const U checksBefore=storeChecks.load(), hitsBefore=storeHits.load();
+        r.member(d1.stock(),catalog);
+        assert(storeChecks==checksBefore+1 && storeHits==hitsBefore+1);
+        session.step(3800,false);
+        assert(liveRebuilds==3);
+        r.child.at(0)=actor==LUCIA ? ROOT : BARBER_ROOT;
+        session.step(3900,false);
+        assert(session.phase==LivePhase::Returning && r.controller.at(0x168)==homeConfig && r.tx.at(8)==homeConfig);
+        session.step(4000,false);
+        assert(liveRequests==4);
+        r.finishQuery();
+        // 模拟主页缺行，确认只补一次完整查询。两个角色均走精简路径。
+        r.list.at(8)=2;
+        session.step(4100,false);
+        assert(fixture.slot==Cell(&actorTrial.home) && liveRebuilds==4);
+        {
+            assert(session.phase==LivePhase::Returning && !actorTrial.compact.ready);
+            session.step(4110,false);
+            assert(liveRequests==5 && fixture.slot==Cell(&actorTrial.home));
+            r.finishQuery();
+            r.list.at(8)=actor==LUCIA ? 20 : 21;
+            session.step(4120,false);
+            assert(liveRebuilds==5 && !session.busy() && !session.failedEpoch);
+            assert(homeFocusCalls==2);
+
+            // 原生请求失败、超时和中途退出均须恢复已发布的完整目录。
+            actorTrial.compact.ready=true;
+            for (U scenario=0;scenario<3;++scenario) {
+                LiveSalon aborting{};
+                assert(aborting.binding.prepare(context.controller,Cell(r.tx.object),ownerView,d0));
+                aborting.target=d0;
+                aborting.epoch=epoch;
+                aborting.phase=LivePhase::Returning;
+                aborting.deadline=5100;
+                rejectRequest=scenario==0;
+                aborting.step(5000,false);
+                rejectRequest=false;
+                if (scenario) {
+                    assert(fixture.slot==Cell(&actorTrial.compact.root));
+                    if (scenario==1) aborting.step(5200,false);
+                    else {
+                        observeShop(UNBIND,SHOP,0,5050);
+                        aborting.step(5051,false);
+                    }
+                    r.finishQuery();
+                }
+                assert(!aborting.busy() && fixture.slot==Cell(&actorTrial.home));
+            }
+        }
+        liveSalon={}; trade={};
+        trial=jasonTrial=nullptr;
+        observeShop(UNBIND,SHOP,0,4200);
+    };
+    homeFocusCalls=liveRequests=liveRebuilds=0;
+    runSession(LUCIA,HOME_CONFIG,true);
+    homeFocusCalls=liveRequests=liveRebuilds=0;
+    runSession(HOME_ALT,JASON_CONFIG,false);
+
+    // --- 选择采样与跨模块列表 ---
+    MirrorRig sel;
+    sel.bind(LUCIA,HOME_CONFIG,true);
+    active=true;
+    sessionWatches=true;
+    context={};
+    context.controller=Cell(sel.controller.object);
+    observeShop(BIND,SHOP,0,5000);
+    SelectionProbe probeMenu{};
+    probeMenu.sample(101);
+    assert(probeMenu.changes==1 && probeMenu.last.key==LABELS[0] && probeMenu.last.valid==29);
+    assert(probeMenu.last.indexA==2 && probeMenu.last.indexB==3 && probeMenu.last.cursor==0xFFFFFFFF);
+    assert(probeMenu.last.sizes[0]==5 && probeMenu.last.sizes[2]==7 && probeMenu.last.visibleGroups==5);
+    sel.list.object[0]=0;
+    sel.list.at(8)=2;
+    SelectionSnapshot groups{};
+    assert(readSelectionModel(Cell(sel.model.object),groups) && !(groups.valid&1));
+    sampleGroups(groups);
+    assert(groups.visibleGroups==2);
+    sel.list.init(0xAF58);
+    sel.list.at(8)=5;
+    probeMenu.trigger(102);
+    probeMenu.sample(103);
+    assert(probeMenu.changes==1);
+    sel.model.at(0x18)=1;
+    sel.controller.at(0x68)=0;
+    probeMenu.sample(170);
+    assert(probeMenu.changes==2 && probeMenu.last.indexA==1);
+    sel.child.object[0]=0;
+    SelectionSnapshot crossModule{};
+    assert(readSelectionModel(Cell(sel.model.object),crossModule) && crossModule.key==LABELS[0]);
+    sel.child.at(0)=0x12345678;
+    SelectionSnapshot unknown{};
+    assert(readSelectionModel(Cell(sel.model.object),unknown) && !unknown.key && !(unknown.valid&8));
+    sel.model.object[0]=0;
+    probeMenu.sample(240);
+    assert(probeMenu.errors==1 && probeMenu.changes==2);
+    sel.controller.at(0x68)=Cell(sel.model.object);
+    sel.model.init(0x1451);
+
+    // --- 探测：事件记录、限流与日志落盘 ---
+    active=false;
+    sessionWatches=false;
+    context={};
+    trade={};
+    selection={};
+    stop();
+    context={};
+    assert(catalogKey(HOME_ALT) && catalogKey(BARBER) && catalogKey(NAIL_SALON) && !catalogKey(0));
+    assert(!_wfopen_s(&captureFile,L"salon-capture-test.tmp",L"w+bD"));
+    lastHomeQuery=0;
+    watchedStock=0;
+    stockEvents=storeChecks=storeHits=0;
+    active=true;
+    Cell args[]{HOME_ALT,0xABCDEF0011223344ULL,0x87654321};
+    Cell result[]{0xAABBCCDDEEFF0011ULL,0x1122334455667788ULL};
+    observe(ENTRIES,args,3,result);
+    assert(lastHomeQuery.load()!=0);
+    args[1]=result[1]=0;
+    assert(queue[0].args[1]==0xABCDEF0011223344ULL && queue[0].args[2]==0x87654321);
+    assert(queue[0].retc==2 && queue[0].results[1]==0x1122334455667788ULL);
+    for (int i=0;i<160;++i) observe(ITEM_TAG,args,3,result);
+    const Cell binding[]{SHOP,0x123456789ABCDEF0ULL};
+    observe(BIND,binding,2,nullptr);
+    assert(shopStarted.load()!=0);
+    assert(count==129 && suppressed==33 && queue[128].args[1]==binding[1]);
+    const U female=STORES[0].female;
+    const Cell stockArgs[]{200,SALON,female,HAIR,0};
+    observe(SOURCE_MEMBER,stockArgs,5,result);
+    observe(SOURCE_LIST,stockArgs,3,result);
+    observe(SOURCE_LIST,stockArgs,3,result);
+    assert(count==131 && stockEvents==2 && queue[129].args[2]==female);
+    stop();
+    drain();
+    assert(!std::fseek(captureFile,0,SEEK_SET));
+    char line[560]{};
+    bool saved=false;
+    while (std::fgets(line,sizeof line,captureFile))
+        if (std::strstr(line,"ABCDEF0011223344") && std::strstr(line,"1122334455667788")) saved=true;
+    assert(saved);
+    closeCapture();
+    observeShop(UNBIND,SHOP,0,6000);
+    active=false;
+}
+
+void testRideHud() {
+    const auto hd = rideHud::layout({1280,720},{3840,2160});
+    assert(hd.center.x==1141 && hd.center.y==693 && hd.surface.cx==144);
+    const auto wide = rideHud::layout({2560,1080},{1920,1080});
+    assert(wide.center.x==2032 && wide.center.y==1040);
+    const auto nativeWide = rideHud::layout({2560,1080},{2560,1080});
+    assert(nativeWide.center.x==2352 && nativeWide.center.y==1040);
+    const auto tall = rideHud::layout({1920,1200},{1920,1080});
+    assert(tall.center.x==1712 && tall.center.y==1100);
+    const auto fallback = rideHud::layout({1920,1080},{});
+    assert(fallback.center.x==1712 && fallback.center.y==1040);
+    rideHud::Prompt prompt;
+    assert(prompt.create());
+    for (int scale : {1,2}) {
+        assert(prompt.resize({216*scale,58*scale}));
+        std::string xboxBadge;
+        for (auto source : {Device::Keyboard,Device::Xbox,Device::PlayStation}) {
+            for (bool english : {false,true}) {
+                assert(prompt.paint(source,0,false,english));
+                const auto alpha = [&](int x,int y) {
+                    return prompt.pixels[4*(y*scale*prompt.size.cx+x*scale)+3];
+                };
+                // 在按键字形右侧采样，确认只有可用状态的按钮底色提亮。
+                const auto buttonRed = [&] { return prompt.pixels[4*(29*scale*prompt.size.cx+195*scale)+2]; };
+                assert(buttonRed()==190);
+                assert(alpha(187,29)>200 && alpha(0,0)==0);
+                bool label{};
+                for (int x=0; x<150; ++x)
+                    for (int y=0; y<58; ++y) label |= alpha(x,y)>200;
+                assert(label && !alpha(187,14));
+                assert(prompt.paint(source,1,true,english) && alpha(187,14)>200);
+                assert(buttonRed()==220);
+                if (!english && source != Device::Keyboard) {
+                    const std::string bitmap(reinterpret_cast<char*>(prompt.pixels),4*prompt.size.cx*prompt.size.cy);
+                    if (source == Device::Xbox) xboxBadge = bitmap;
+                    else assert(bitmap == xboxBadge);
+                }
+            }
+        }
+    }
+}
+void testRideOrder() {
+    using namespace rideInput;
+    assert(suspended(0x072B3FF4,1) && !suspended(0x072B3FF4,2));
+    assert(suspended(0xD058819F,2) && !suspended(0xD058819F,1));
+    assert(!suspended(0,3) && !suspended(0x072B3FF4,12));
+    assert(wantedRestriction(1,1) && !wantedRestriction(0,1));
+    assert(!wantedRestriction(2,0) && !wantedRestriction(2,2) && !wantedRestriction(2,3));
+    const Waypoint a{0x3F80000040000000ULL, 0xFFFFFFFF40400000ULL};
+    assert(validPoint(true, a) && !validPoint(false, a));
+    assert(!validPoint(true, {}) && !validPoint(true, {a[0], 0x7FC00000}));
+    assert(idle(0, 0, 255, false) && idle(0, 0, 0, false));
+    assert(awaitingPickup(1, 4, 1, true) && awaitingPickup(2, 2, 1, true));
+    assert(!awaitingPickup(1, 4, 6, true) && !awaitingPickup(1, 4, 1, false));
+    assert(!idle(1, 0, 255, false) && !idle(0, 1, 255, false));
+    assert(!idle(0, 0, 1, false) && !idle(0, 0, 0, true));
+    const std::array<Cell, 6> expected{123, 1, 0, a[0], 0x40400000, 1};
+    assert(orderArgs(123, a) == expected);
+    std::atomic<Cell> pending{100};
+    assert(!consume(pending, false));
+    assert(consume(pending, true) == 100 && !consume(pending, true));
+    assert(timely(8100, 100) && !timely(8101, 100) && !timely(99, 100) && !timely(1, 0));
+    int calls = 0;
+    Cell result{};
+    const auto mock = [&](U module, U offset, const Cell* args, int n, Cell* ret, int count) {
+        assert(module == 0x0E8E47D1 && offset == 0x2698A4 && n == 6 && count == 1);
+        assert(std::equal(expected.begin(), expected.end(), args));
+        *ret = ++calls == 2 ? 0 : 1;
+        return calls != 1;
+    };
+    assert(submit(mock, expected, result) == Outcome::Failed);
+    assert(submit(mock, expected, result) == Outcome::Unconfirmed);
+    assert(submit(mock, expected, result) == Outcome::Submitted && calls == 3);
+}
+void testRideInput() {
+    using D = meditation::Device;
+    rideInput::MapHold h;
+    for (Cell now=100;now<=1500;now+=100) assert(!h.update(now,0,D::Keyboard,true,false,false));
+    assert(!h.update(1600,1,D::Keyboard,true,false,false));
+    assert(!h.input.start);
+    h.update(1700,1,D::Keyboard,false,false,false);
+    for (Cell now=1800;now<2500;now+=100) assert(!h.update(now,1,D::Keyboard,true,false,false));
+    assert(h.input.progress>0.5f);
+    assert(!h.update(2500,2,D::Keyboard,true,false,false) && !h.input.start);
+    h.update(2600,2,D::Xbox,false,false,false);
+    for (Cell now=2700;now<3700;now+=100) assert(!h.update(now,2,D::Xbox,false,true,false));
+    assert(h.update(3700,2,D::Xbox,false,true,false));
+    assert(!h.update(3800,2,D::Xbox,false,true,false));
+    assert(!h.update(3900,2,D::Xbox,false,true,true) && !h.input.progress);
+    assert(!h.update(4000,2,D::Xbox,true,true,false));
+    h.update(4100,2,D::Keyboard,false,false,false);
+    h.update(4200,2,D::Keyboard,true,false,false);
+    assert(!h.update(4300,2,D::Keyboard,false,false,false) && !h.input.start);
+    h.update(4400,2,D::Keyboard,true,false,false);
+    assert(!h.update(4500,0,D::Keyboard,true,false,false) && !h.input.progress);
+    h.update(4600,3,D::Keyboard,false,false,false);
+    for (Cell now=4700;now<5700;now+=100) assert(!h.update(now,3,D::Keyboard,true,false,false));
+    assert(h.update(5700,3,D::Keyboard,true,false,false));
+}
+// 使用独立临时目录验证首次创建、重载和各数据文件的实际位置。
+void testDataDirectory() {
+    wchar_t temp[MAX_PATH]{},parent[MAX_PATH]{};
+    assert(GetTempPathW(MAX_PATH,temp) && GetTempFileNameW(temp,L"gtp",0,parent));
+    assert(DeleteFileW(parent) && CreateDirectoryW(parent,nullptr));
+    const std::wstring root=std::wstring(parent)+L"\\LittleViceTweaks";
+    assert(settings::loadFrom(parent));
+    assert(settings::file==root+L"\\settings.ini");
+    auto options=settings::current;
+    options.visitedOnly=true;
+    options.lightLevel=7;
+    assert(settings::save(options) && settings::loadFrom(parent));
+    assert(settings::current.visitedOnly && settings::current.lightLevel==7);
+    mirror::VisitBook book{};
+    book.load();
+    assert(book.path==root+L"\\salon.ini" && book.remember(2));
+    mirror::VisitBook again{};
+    again.load();
+    assert(again.order[2]==1);
+    mirror::openCapture();
+    assert(mirror::captureFile);
+    mirror::closeCapture();
+    const auto logs=root+L"\\logs";
+    WIN32_FIND_DATAW found{};
+    const auto search=FindFirstFileW((logs+L"\\LittleViceTweaks-salon-*.log").c_str(),&found);
+    assert(search!=INVALID_HANDLE_VALUE && FindClose(search));
+    assert(DeleteFileW((logs+L"\\"+found.cFileName).c_str()) && RemoveDirectoryW(logs.c_str()));
+    assert(DeleteFileW(book.path) && DeleteFileW(settings::file));
+    assert(RemoveDirectoryW(root.c_str()) && RemoveDirectoryW(parent));
+    settings::current={};
+    settings::dataDirectory.clear();
+    settings::file[0]=0;
+}
+
+int main() {
+    testDataDirectory();
+
+    testMirror();
+    testMirrorNavigation();
+    testSalonContext();
+    testRideHud();
+    testRideOrder();
+    testRideInput();
+    using namespace settings;
+    assert(parse(L"CTRL+8") == current.menu);
+    assert(parse(L"SHIFT+ALT+F12") == (SHIFT | ALT | VK_F12));
+    assert(!parse(L"CTRL+CTRL+8") && !parse(L"ALT+F4") && !parse(L"A"));
+    assert(!parse(L"CTRL+INSERT") && !parse(L"CTRL+F13"));
+    wcscpy_s(file, L".\\settings-test.ini");
+    menu::row=menu::SalonMode;
+    menu::change(1);
+    assert(current.visitedOnly && read(L"Salon",L"VisitedOnly",L"")==L"1");
+    menu::change(-1);
+    assert(!current.visitedOnly);
+    menu::row=menu::Meditation;
+    menu::blockRadioActions();
+    assert(blockedActions == 5);
+    assert(menu::navigationHeld(XINPUT_GAMEPAD_DPAD_LEFT));
+    assert(menu::navigationHeld(XINPUT_GAMEPAD_DPAD_RIGHT));
+    assert(!menu::navigationHeld(0));
+    lightTiming::Window stats;
+    stats.record(10, 3, 0);
+    stats.record(25, 3, 2);
+    stats.record(58, 5, 10);
+    assert(stats.skipped == 1 && stats.repeated == 1 && stats.longest == 33);
+    assert(stats.stopped == 1 && stats.slow == 1);
+    menu::InputGuard guard;
+    assert(!menu::handle(VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON));
+    assert(!menu::handle(VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON));
+    assert(!menu::open && current.english && readEnglish());
+    // 验证缺省语言，并切换至中文继续测试已有配置。
+    assert(WritePrivateProfileStringW(L"General", L"Language", nullptr, file));
+    assert(readEnglish());
+    menu::row = menu::Language;
+    menu::change(1);
+    assert(!current.english && !readEnglish());
+    menu::row = menu::Meditation;
+    assert(guard.block(100, true, false));
+    assert(guard.block(600, false, true) && guard.block(700, false, false));
+    assert(!guard.block(751, false, false));
+    assert(menu::handle(current.menu) && menu::open);
+    menu::mode = menu::Mode::Capture;
+    menu::guard.closing = true;
+    assert(menu::handle(VK_GAMEPAD_MENU));
+    assert(!menu::open && !menu::swallowFrame && !menu::guard.closing && menu::mode == menu::Mode::Browse);
+    assert(menu::handle(current.menu));
+    assert(menu::row == menu::Meditation && !menu::visible(menu::Enabled));
+    menu::handle(VK_GAMEPAD_DPAD_DOWN);
+    assert(menu::row == menu::Lighting);
+    menu::handle(VK_GAMEPAD_A);
+    assert(menu::visible(menu::Light));
+    menu::handle(VK_GAMEPAD_DPAD_LEFT);
+    assert(!menu::visible(menu::Light));
+    menu::handle(VK_GAMEPAD_DPAD_RIGHT);
+    menu::handle(VK_GAMEPAD_DPAD_UP);
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::Enabled) && menu::visible(menu::Light));
+    menu::handle(VK_GAMEPAD_B);
+    assert(!menu::open);
+    menu::handle(current.menu);
+    menu::handle(VK_DOWN);
+    menu::handle(VK_RETURN);
+    assert(!current.enabled);
+    assert(current.rideEnabled && menu::value(menu::Ride) == "已开启");
+    menu::handle(VK_DOWN);
+    menu::handle(VK_RETURN);
+    menu::handle('K');
+    assert(current.key[0] == 'K');
+    menu::handle(VK_DOWN);
+    menu::handle(VK_RIGHT);
+    assert(current.useY);
+    assert(menu::value(menu::Gamepad) == "Y");
+    menu::row = menu::Ride;
+    menu::handle(VK_GAMEPAD_A);
+    menu::handle(VK_GAMEPAD_DPAD_DOWN);
+    assert(menu::row == menu::RideEnabled);
+    menu::handle(VK_GAMEPAD_DPAD_LEFT);
+    assert(!current.rideEnabled && read(L"RydeMe", L"Enabled", L"") == L"0");
+    menu::handle(VK_RETURN);
+    assert(current.rideEnabled && read(L"RydeMe", L"Enabled", L"") == L"1");
+    menu::handle(VK_RIGHT);
+    assert(!current.rideEnabled);
+    menu::row = menu::General;
+    menu::handle(VK_RETURN);
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::MenuKey);
+    menu::handle(VK_GAMEPAD_DPAD_DOWN);
+    assert(menu::row == menu::Language);
+    menu::handle(VK_GAMEPAD_DPAD_RIGHT);
+    assert(current.english && readEnglish());
+    assert(menu::value(menu::Ride) == "Off");
+    assert(std::string_view(menu::NAMES[menu::RideEnabled].get()) == "Enable map rides");
+    assert(std::string_view(ui::quickFinish()) == "Quick Finish");
+    assert(std::string_view(menu::NAMES[menu::General].get()) == "General");
+    assert(std::string_view(menu::message) == "Saved");
+    menu::handle(VK_LEFT);
+    assert(!current.english && !readEnglish());
+    assert(std::string_view(ui::quickFinish()) == "快速完成");
+    menu::handle(VK_RETURN);
+    assert(current.english && readEnglish());
+    menu::handle(VK_UP);
+    menu::handle(VK_RETURN);
+    menu::handle(current.finish);
+    assert(menu::mode == menu::Mode::Capture);
+    menu::handle(ALT | '7');
+    assert(current.menu == (ALT | '7'));
+    assert(read(L"General", L"Menu", L"") == L"ALT+7");
+    assert(read(L"Meditation", L"Enabled", L"") == L"0");
+    menu::handle(current.menu);
+    assert(!menu::open && !menu::handle(CTRL | '8'));
+    menu::handle(ALT | '7');
+    testLights();
+    menu::row = menu::Reset;
+    menu::handle(VK_RETURN);
+    menu::handle(VK_ESCAPE);
+    assert(!current.enabled);
+    menu::handle(VK_RETURN);
+    menu::handle(VK_RETURN);
+    assert(current.enabled && !current.useY && current.menu == (CTRL | '8'));
+    assert(current.rideEnabled && menu::value(menu::Gamepad) == "X");
+    assert(current.key[0] == 'E' && current.right == 180 && current.bottom == 43);
+    assert(read(L"General", L"Menu", L"") == L"CTRL+8");
+    assert(!current.lightLevel && current.english && readEnglish());
+    HoldInput h{};
+    assert(!h.update(100, Device::Keyboard, true));
+    h.update(200, Device::Keyboard, false);
+    for (Cell t = 300; t < 1300; t += 100) assert(!h.update(t, Device::Xbox, true));
+    assert(h.update(1300, Device::Xbox, true));
+    assert(!h.update(1400, Device::Xbox, true));
+    puts("Settings, menu, headlights and hold tests passed");
+}

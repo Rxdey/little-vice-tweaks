@@ -1,0 +1,106 @@
+# Little Vice Tweaks
+
+**English** · [简体中文](docs/README.zh-CN.md)
+
+Little Vice Tweaks is a collection of small quality-of-life improvements for GTA VI single-player.
+
+## Features at a glance
+
+| Feature | What it does |
+| --- | --- |
+| Extra lighting (beta) | Lights up the road ahead and both shoulders at night. Choose from 10 levels. Off by default. |
+| Quick meditation | Hold **E** for one second to finish meditation with the usual ending animation and rewards. |
+| Request a ride from the map | Set a waypoint and hold **T** for one second to request a RydeMe ride. |
+| Home mirror salons | Browse all 18 salons from your mirror at home, or show only the ones you’ve visited. |
+
+## Installation
+
+Tested on Windows x64 with GTA VI Xbox Series build 1.0.2.1, [Vodka](https://github.com/skuza-oss/vodka) and [ViceHook 0.29.2](https://github.com/0x000NULL/vicehook/releases/tag/v0.29.2).
+
+1. Follow the [ViceHook installation guide](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) to enable native mod loading in your launcher.
+2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into your launcher’s `mods` folder.
+3. Launch the game and press **Ctrl + 8** to open settings.
+
+## Feature details
+
+<details>
+<summary><strong>Extra lighting (beta)</strong></summary>
+
+Go to **Vehicle Lights → Extra lighting (beta)** and choose a level from **1 to 10**. Higher levels light up more of the road and make it brighter. Set it to **0** to turn it off.
+
+Extra lighting works from **19:00 to 06:00** in game. While you’re in the driver’s seat, switch on your low or high beams to activate it. It switches off when you turn off the headlights or leave the driver’s seat.
+
+![Extra lighting illuminating the road and both shoulders at night](docs/screen/light.png)
+
+If the light flickers, try opening and closing the radio wheel without changing stations. If it still flickers, turn off extra lighting.
+
+</details>
+
+<details>
+<summary><strong>Quick meditation</strong></summary>
+
+At a meditation spot, wait for **Quick Finish** to appear in the lower right. Hold the button below for **one second**, or press **Ctrl + 0** to finish immediately.
+
+| Keyboard | Xbox | PlayStation |
+| --- | --- | --- |
+| **E** | **X** | **□** |
+
+The game plays the usual ending animation and grants your rewards.
+
+</details>
+
+<details>
+<summary><strong>Request a ride from the map</strong></summary>
+
+Set a waypoint on the map and hold the button below for **one second**. The map closes automatically and RydeMe sends a standard car. You can leave your phone in your pocket.
+
+| Keyboard | Xbox | PlayStation |
+| --- | --- | --- |
+| **T** | **Y** | **△** |
+
+If a driver is already on the way, requesting another ride cancels the previous booking and uses your current waypoint for the new one.
+
+Map requests are on by default. To turn them off, go to **RydeMe → Enable map rides**.
+
+</details>
+
+<details>
+<summary><strong>Home mirror salons</strong></summary>
+
+Use the mirror at home as Lucia or Jason. Choose a salon below the usual styling options to browse its inventory. You pay the price shown in the game. When you return to the main mirror menu, the salon you just browsed stays selected.
+
+<img src="docs/screen/mirror.png" width="360" alt="Lucia’s mirror menu with salons listed below Hair and Makeup">
+
+Go to **General → Salon access** to choose which salons appear in the mirror.
+
+| Mode | Salons shown in the mirror |
+| --- | --- |
+| All salons (default) | All 18 salons, sorted by name. Visits in this mode leave your visit history unchanged. |
+| Visited only | Salons you’ve visited in this mode, in the order you first visited them. Until your first visit, only the usual home options appear. |
+
+With **Visited only** enabled, visit a salon and open its service menu. You don’t need to buy anything. Once you see the unlock notification, the salon will appear the next time you use your mirror.
+
+Both characters and all saves share one visit history. Earlier visits don’t count. Switching modes preserves your list.
+
+Available items and categories still depend on the character, salon and story progress.
+
+</details>
+
+Quick meditation and map ride requests use Xbox button prompts. On a PlayStation controller, press **□** for **X** and **△** for **Y**.
+
+<details>
+<summary><strong>Building from source and credits</strong></summary>
+
+Install Visual Studio 2022 with the **Desktop development with C++** workload. Run this command from the repository root.
+
+```powershell
+pwsh -NoProfile -File ./build.ps1 -Test -Package
+```
+
+The build writes `LittleViceTweaks-v1.0.0.zip` to `dist/`.
+
+- [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
+- Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.
+- [SixNG](https://github.com/holdmysocks/SixNG) helped verify game scripts during development.
+
+</details>

@@ -1,0 +1,12 @@
+/build/
+/dist/
+/.vs/
+*.asi
+*.ini
+*.pdb
+*.obj
+*.log
+*.user
+
+# 本地开发文档
+/docs-local/
