@@ -17,6 +17,7 @@ struct Options {
     bool rideEnabled = true;
     bool visitedOnly = false;
     bool salonEnabled = true;
+    bool tagEnabled = true;
     unsigned menu = CTRL | '8', finish = CTRL | '0';
     char key[2] = "E";
     bool useY = false;
@@ -77,10 +78,11 @@ inline bool save(const Options& o) {
     const int n = std::snprintf(data, sizeof data,
         "[General]\r\nMenu=%s\r\nLanguage=%s\r\n\r\n[Meditation]\r\nEnabled=%d\r\nQuickFinish=%s\r\n"
         "HoldKey=%s\r\nPad=%s\r\nRight=%d\r\nBottom=%d\r\n\r\n[Headlights]\r\nLevel=%d\r\n"
-        "\r\n[RydeMe]\r\nEnabled=%d\r\n\r\n[Salon]\r\nEnabled=%d\r\nVisitedOnly=%d\r\n",
+        "\r\n[RydeMe]\r\nEnabled=%d\r\n\r\n[Salon]\r\nEnabled=%d\r\nVisitedOnly=%d\r\n"
+        "\r\n[TagLink]\r\nEnabled=%d\r\n",
         label(o.menu).c_str(), o.english ? "en" : "zh", int(o.enabled), label(o.finish).c_str(), o.key,
         o.useY ? "Y" : "X", o.right, o.bottom, o.lightLevel, int(o.rideEnabled), int(o.salonEnabled),
-        int(o.visitedOnly));
+        int(o.visitedOnly), int(o.tagEnabled));
     if (n <= 0 || n >= int(sizeof data)) return false;
     HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return false;
@@ -138,6 +140,7 @@ inline bool loadFrom(const std::wstring& parent) {
     current.english = readEnglish();
     current.salonEnabled = GetPrivateProfileIntW(L"Salon", L"Enabled", 1, file) != 0;
     current.visitedOnly = GetPrivateProfileIntW(L"Salon", L"VisitedOnly", 0, file) == 1;
+    current.tagEnabled = GetPrivateProfileIntW(L"TagLink", L"Enabled", 1, file) != 0;
     const auto level = GetPrivateProfileIntW(L"Headlights", L"Level", 0, file);
     current.lightLevel = level <= MAX_LIGHT_LEVEL ? int(level) : 0;
     if (level > MAX_LIGHT_LEVEL) logLine("[Headlights] Invalid Level, disabled");

@@ -17,6 +17,7 @@
 #include "ride-pad.h"
 #include "ride-probe.h"
 #include "mirror-probe.h"
+#include "tag-probe.h"
 
 namespace {
 HMODULE pluginModule{};
@@ -25,6 +26,7 @@ bool ready{}, finishKey{};
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
 void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL repeat, BOOL up) {
+    if (key == VK_RIGHT && !repeat && !up && tagProbe::active.load()) tagProbe::keyTap = true;
     if (!ready || repeat || up || key >= 256 ||
         (key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU)) return;
     if (key >= VK_GAMEPAD_A && key <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT) {
@@ -61,8 +63,11 @@ void tick(bool supported) {
         return;
     }
     VhPad pad{};
-    getPadState(&pad);
+    const bool connected = getPadState(&pad) != FALSE;
     const auto now = GetTickCount64();
+    tagProbe::step(now, connected, pad.buttons, menu::open || menu::swallowFrame || menu::guard.closing,
+        (connected && pad.leftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) || down(VK_RBUTTON),
+        settings::current.tagEnabled);
     mirror::step(now,pad.buttons,menu::open || ((mirror::active || mirror::shopStarted || mirror::liveSalon.busy()) && gameMenu::active()));
     rideProbe::step(now, pad);
     const bool held = down(VK_ESCAPE) || menu::navigationHeld(pad.buttons);

@@ -32,9 +32,16 @@ Cell* nativeCall();
 int stockChecks{};
 U lastStockCatalog{}, lastStockStore{}, lastStockGroup{};
 bool rejectCreative{};
+Cell* (*rosterMock)(){};
 Cell* nativeCall() {
     using namespace headlights;
     mockResult[0] = mockResult[1] = 0;
+    if (rosterMock) return rosterMock();
+    if (argcNative == 2 && mockArgs[0] == 123 && mockArgs[1] == 456) {
+        if (mockId == 0xD1F0E9882BD42914 || mockId == 0xD225B15A307E896E) mockResult[0] = 1;
+        if (mockId == 0x5B4D4934A2E49B9E) mockResult[0] = 0x1234ABCD;
+        return mockResult;
+    }
     // 禁止改写价格或解锁状态。
     assert(mockId!=0x49FBF18A3B499F38 && mockId!=0x8A50F6947A775EB4);
     if (mockId==0xD790C2F4B1F419C5) {
@@ -1070,7 +1077,339 @@ void testDataDirectory() {
     settings::file[0]=0;
 }
 
+#include "game-menu.h"
+#include "tag-probe.h"
+
+void checkRoster() {
+    using namespace tagRoster;
+    const Member base{0x73, 0x701A77A4, 0xCBC14F15, true, false, false};
+    assert(!exclude(base, base));
+    for (int field = 0; field < 6; ++field) {
+        Member other = base;
+        switch (field) {
+        case 0: other.owner = 0x72; break;
+        case 1: other.script = 0; break;
+        case 2: other.relation = 0; break;
+        case 3: other.mission = false; break;
+        case 4: other.dead = true; break;
+        case 5: other.player = true; break;
+        }
+        assert(exclude(base, other));
+    }
+    static int destroyed{};
+    rosterMock = []() -> Cell* {
+        switch (mockId) {
+        case CREATE: assert(mockArgs[0] == 1); mockResult[0] = 7; break;
+        case VALID: case tagProbe::EXISTS: case tagProbe::PED: case tagProbe::MISSION:
+        case tagProbe::THREAD_ACTIVE: mockResult[0] = 1; break;
+        case tagProbe::OWNER: mockResult[0] = mockArgs[1] == 3 ? 0x72 : 0x73; break;
+        case tagProbe::THREAD_HASH: mockResult[0] = 0xCBC14F15; break;
+        case tagProbe::RELATION: mockResult[0] = 0x701A77A4; break;
+        case COORDS: mockResult[0] = std::bit_cast<U>(10.f); break;
+        case NEAR_POINT:
+            assert(argcNative == 5 && mockArgs[2] == std::bit_cast<U>(150.f) && mockArgs[3] == 7 && mockArgs[4] == 1);
+            mockResult[0] = 4; break;
+        case SET_SIZE: mockResult[0] = 4; break;
+        case ITEM: assert(mockArgs[1] == 7); mockResult[0] = mockArgs[0] + 1; break;
+        case ENTITY: mockResult[0] = 42; mockResult[1] = mockArgs[0] == 4 ? 2 : mockArgs[0]; break;
+        case DESTROY: assert(mockArgs[0] == 7); ++destroyed; break;
+        case PLAYER: case tagProbe::DEAD: break;
+        default: assert(false);
+        }
+        return mockResult;
+    };
+    std::string log;
+    scan(100, {Entity{42,1}, Entity{42,2}, Entity{}}, log, tagState::roster);
+    assert(log.find("skip=ambiguous") != std::string::npos && !destroyed);
+    scan(200, {Entity{}, Entity{42,1}, Entity{}}, log, tagState::roster);
+    assert(log.find("anchorSeen=1 additional=1 excluded=1 invalid=0 duplicates=1") != std::string::npos);
+    assert(destroyed == 1);
+    assert(tagState::roster.count == 1 && tagState::roster.others[0] == (Entity{42,2}));
+    static bool marked{};
+    rosterMock = []() -> Cell* {
+        assert(argcNative == 2 && mockArgs[0] == 42);
+        assert(mockId == tagProbe::EXISTS || mockId == tagProbe::PED || mockId == tagState::QUERY);
+        if (mockId == tagState::QUERY && mockArgs[1] == 99) return nullptr;
+        mockResult[0] = mockId != tagState::QUERY || (mockArgs[1] == 1 && marked);
+        return mockResult;
+    };
+    tagState::ready = true;
+    const Entity a{42,1}, b{42,2};
+    tagState::sample(900, a, false, false, false, log);
+    marked = true;
+    tagState::sample(1000, a, true, false, false, log);
+    tagState::sample(1250, b, false, true, false, log);
+    tagState::sample(2000, b, false, false, true, log);
+    assert(log.find("trigger=1000 change=0->1") != std::string::npos);
+    assert(log.find("candidate-end trigger=1000 ped=000000000000002A:0000000000000002 tagged=0") != std::string::npos);
+    tagState::sample(2900, a, false, false, false, log);
+    tagState::sample(3000, a, true, false, false, log);
+    marked = false;
+    tagState::sample(4000, a, false, false, true, log);
+    assert(log.find("trigger=3000 change=1->0") != std::string::npos);
+    tagState::sample(4100, b, true, false, false, log);
+    assert(tagState::before.value == tagState::UNKNOWN);
+    assert(tagState::query({42,99}) == tagState::UNKNOWN);
+    tagState::reset();
+    tagState::ready = false;
+    assert(!tagState::trigger && !tagState::roster.count);
+    rosterMock = nullptr;
+    puts("Tag roster and read-only tag state tests passed");
+}
+
+void checkTagLink() {
+    static int calls{};
+    static bool anchorTagged{};
+    static std::array<bool, 7> tagged{false, false, true, false, false, false, false};
+    static int removals{};
+    rosterMock = []() -> Cell* {
+        const Cell ped = mockArgs[1];
+        switch (mockId) {
+        case tagProbe::EXISTS: case tagProbe::PED: case tagProbe::MISSION:
+        case tagProbe::THREAD_ACTIVE: mockResult[0] = 1; break;
+        case tagProbe::OWNER: mockResult[0] = ped == 3 ? 0x72 : 0x73; break;
+        case tagProbe::THREAD_HASH: mockResult[0] = 0xCBC14F15; break;
+        case tagProbe::RELATION: mockResult[0] = 0x701A77A4; break;
+        case tagProbe::DEAD: mockResult[0] = ped == 4; break;
+        case tagRoster::PLAYER: break;
+        case tagState::QUERY:
+            mockResult[0] = ped == 1 ? anchorTagged : tagged.at(size_t(ped));
+            break;
+        case tagLink::ADD_TAG:
+            assert(argcNative == 3 && mockArgs[0] == 42 && (ped == 5 || ped == 6) && mockArgs[2] == 0);
+            assert(!tagged.at(size_t(ped)));
+            ++calls;
+            tagged.at(size_t(ped)) = true;
+            return nullptr; // 原生添加无返回值，必须通过状态查询验证。
+        case tagLink::REMOVE_TAG:
+            assert(argcNative == 2 && mockArgs[0] == 42 && (ped == 2 || ped == 5 || ped == 6));
+            assert(tagged.at(size_t(ped)));
+            ++removals;
+            tagged.at(size_t(ped)) = false;
+            return nullptr;
+        default: assert(false);
+        }
+        return mockResult;
+    };
+    tagState::ready = tagLink::ready = true;
+    tagState::anchor = {42, 1};
+    tagState::trigger = 1000;
+    tagState::before = {950, tagState::anchor, 0};
+    auto& snapshot = tagState::roster;
+    snapshot.count = 6;
+    for (U i = 0; i < snapshot.count; ++i) snapshot.others[i] = {42, i + 1};
+    std::string log;
+    const auto run = [&log](bool nativeInput) {
+        tagLink::trial = {1000, nativeInput};
+        tagLink::decide(1250, log);
+        tagLink::decide(1300, log);
+        tagLink::finish(2000, log);
+    };
+    run(true); // 目标仍未标记
+    anchorTagged = true;
+    run(false);
+    tagState::before.value = tagState::UNKNOWN;
+    run(true);
+    tagState::before.value = 1;
+    anchorTagged = false;
+    run(true); // 取消接口不可用
+    assert(calls == 0 && removals == 0);
+    tagLink::removeReady = true;
+    tagState::before.value = 0;
+    anchorTagged = true;
+    snapshot.count = 4;
+    run(true); // 仅有自己、已标记、其他归属、死亡对象
+    assert(calls == 0);
+    snapshot.count = 6;
+    run(true); // 两个可用候选全部标记，保留已有标记
+    assert(calls == 2 && tagged[2] && tagged[5] && tagged[6]);
+    assert(log.find("link-summary mode=add requested=2 verified=2") != std::string::npos);
+    assert(log.find("link-verify trigger=1000 ped=000000000000002A:0000000000000005 tagged=1") != std::string::npos);
+    tagState::before.value = 1;
+    run(true); // 状态没有变化
+    anchorTagged = false;
+    run(false); // 没有游戏原生输入
+    assert(removals == 0);
+    tagged[3] = tagged[4] = true;
+    run(true); // 含原本手动标记的对象，排除其他据点和死亡对象
+    assert(removals == 3 && !tagged[2] && !tagged[5] && !tagged[6]);
+    assert(tagged[3] && tagged[4] && calls == 2);
+    assert(log.find("link-summary mode=remove requested=3 verified=3") != std::string::npos);
+    run(true);
+    assert(removals == 3);
+    tagState::reset();
+    tagState::ready = tagLink::ready = tagLink::removeReady = false;
+    rosterMock = nullptr;
+    puts("Group tag and untag tests passed");
+}
+
+void checkTagDelta() {
+    using namespace tagDelta;
+    static std::array<bool, 20> states{};
+    static U reads{};
+    rosterMock = []() -> Cell* {
+        if (mockId == tagState::QUERY) {
+            ++reads;
+            mockResult[0] = states.at(size_t(mockArgs[1]));
+        } else {
+            assert(mockId == tagProbe::EXISTS || mockId == tagProbe::PED);
+            mockResult[0] = 1;
+        }
+        return mockResult;
+    };
+    tagState::ready = true;
+    cache.clear();
+    for (U i = 1; i <= 16; ++i) cache.add({42, i});
+    tick(800);
+    assert(!reads);
+    cache.sightUntil = 1500;
+    tick(900);
+    tick(910);
+    assert(reads == BUDGET);
+    tick(940);
+    assert(reads == 16);
+    cache.physicalAt = 1000;
+    assert(!tagProbe::shouldTrigger(1000, false));
+    assert(waiting(1100) && tagProbe::shouldTrigger(1110, true));
+    freeze(1110);
+    assert(cutoff == 1000 && !waiting(1201));
+    tagProbe::followAt = 1360;
+    assert(!tagProbe::shouldTrigger(1220, true));
+    tagProbe::followAt = 0;
+    std::string log;
+    assert(!resolve(1360, log).at);
+    // 准星指向第一个人，实际变化的是第二个人，两个句柄的第一槽相同。
+    const Entity actual{42, 2};
+    states[2] = true;
+    auto result = resolve(1360, log);
+    assert(result.ped == actual && result.value == 0);
+    states[1] = true;
+    assert(!resolve(1360, log).at);
+    states[1] = states[2] = false;
+    auto* row = cache.find(actual);
+    row->update({950, actual, 1});
+    result = resolve(1360, log);
+    assert(result.ped == actual && result.value == 1);
+    // 与按键同时刻、过期超过上限、未知状态都不能作为前态（时间轴整体后移，避免无符号下溢）。
+    cutoff = 1000 + MAX_AGE;
+    row->update({cutoff, actual, 1});
+    assert(!resolve(1360, log).at);
+    row->update({999, actual, 1});
+    assert(!resolve(1360, log).at);
+    row->update({1000, actual, 1});
+    assert(resolve(1360, log).at);
+    row->update({950, actual, tagState::UNKNOWN});
+    assert(!resolve(1360, log).at);
+    cutoff = 1000;
+    // 满员名单持续轮转并定时刷新：刷新不重置游标，所有 NPC 都在基线有效期内被采样。
+    constexpr U crowd = tagRoster::LIMIT;
+    static std::array<Cell, crowd + 1> lastSeen{}, maxGap{};
+    static Cell nowTick{};
+    static U rosterNow{}, seenCount{};
+    rosterMock = []() -> Cell* {
+        switch (mockId) {
+        case tagState::QUERY: {
+            const size_t id = size_t(mockArgs[1]);
+            assert(mockArgs[0] == 42 && id >= 1 && id <= crowd);
+            if (lastSeen[id]) maxGap[id] = std::max(maxGap[id], nowTick - lastSeen[id]);
+            else ++seenCount;
+            lastSeen[id] = nowTick;
+            mockResult[0] = 0;
+            break;
+        }
+        case tagProbe::EXISTS: case tagProbe::PED: mockResult[0] = 1; break;
+        case tagRoster::COORDS: mockResult[0] = std::bit_cast<U>(10.f); break;
+        case tagRoster::CREATE: mockResult[0] = 7; break;
+        case tagRoster::VALID: mockResult[0] = 1; break;
+        case tagRoster::NEAR_POINT: case tagRoster::SET_SIZE: mockResult[0] = rosterNow; break;
+        case tagRoster::ITEM: mockResult[0] = mockArgs[0] + 1; break;
+        case tagRoster::ENTITY: mockResult[0] = 42; mockResult[1] = mockArgs[0]; break;
+        case tagRoster::DESTROY: break;
+        default: assert(false);
+        }
+        return mockResult;
+    };
+    const auto rotate = [](U count, Cell limit) {
+        cache.clear();
+        rosterNow = count;
+        lastSeen = {};
+        maxGap = {};
+        seenCount = 0;
+        cache.sightUntil = 1000000000;
+        Cell nextRefresh = 100000;
+        for (Cell frame = 100000; frame < 100000 + 8000; frame += 16) {
+            nowTick = frame;
+            if (frame >= nextRefresh) {
+                collect(frame, {42, 1});
+                assert(cache.size == count);
+                nextRefresh = frame + REFRESH_MS;
+            }
+            tick(frame);
+        }
+        assert(seenCount == count);
+        for (U id = 1; id <= count; ++id) assert(lastSeen[id] && maxGap[id] <= limit);
+    };
+    rotate(crowd, MAX_AGE);
+    rotate(22, 800);
+    cache.clear();
+    tagState::ready = false;
+    rosterMock = nullptr;
+    puts("Tag delta and sampling budget tests passed");
+}
+
+void checkTagActions() {
+    using namespace tagAction;
+    std::string log;
+    controls = true;
+    rosterMock = []() -> Cell* {
+        assert(argcNative == 2 && mockArgs[0] == 0 && mockArgs[1] == INPUT_TAG);
+        mockResult[0] = mockId == HELD || mockId == DOWN;
+        return mockResult;
+    };
+    reset();
+    assert(poll(100, false, log));
+    assert(!poll(120, false, log));
+    assert(!poll(450, true, log));
+    assert(inputs == 1 && log.find("INPUT_TAG_TARGET") != std::string::npos);
+    rosterMock = nullptr;
+    controls = false;
+    reset();
+    assert(!inputs);
+    puts("Tag input poll tests passed");
+}
+
+void checkTagProbe() {
+    using namespace tagProbe;
+    constexpr WORD RIGHT = XINPUT_GAMEPAD_DPAD_RIGHT;
+    Input pad{};
+    assert(!pad.press(true, RIGHT, false));
+    Input keys{};
+    assert(keys.press(false, 0, false, true, true));
+    assert(!keys.press(true, RIGHT, false, true));
+    assert(!keys.press(true, RIGHT, false));
+    assert(!keys.press(true, 0, false));
+    assert(keys.press(true, 0, false, false, true));
+    assert(!keys.press(true, 0, true, true, true));
+    step(100, false, 0, false, false, false);
+    assert(!active && pending.empty());
+    step(200, false, 0, false, false, false);
+    assert(!active && pending.empty());
+    assert(!pad.press(true, 0, false));
+    assert(pad.press(true, RIGHT, false));
+    assert(!pad.press(true, RIGHT, false));
+    assert(!pad.press(false, 0, false));
+    assert(!pad.press(true, RIGHT, false));
+    assert(!pad.press(true, 0, false));
+    assert(!pad.press(true, RIGHT, true));
+    assert(!pad.press(true, RIGHT, false));
+}
+
 int main() {
+    checkTagActions();
+    checkRoster();
+    checkTagLink();
+    checkTagDelta();
+    checkTagProbe();
     testDataDirectory();
 
     testMirror();
@@ -1161,6 +1500,19 @@ int main() {
     assert(current.visitedOnly && read(L"Salon", L"VisitedOnly", L"") == L"1");
     menu::handle(VK_LEFT);
     assert(!current.visitedOnly);
+    // 据点联动标记为独立分组，展开后提供启用开关。
+    menu::row = menu::Tag;
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::TagEnabled));
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::TagEnabled);
+    menu::handle(VK_LEFT);
+    assert(!current.tagEnabled && read(L"TagLink", L"Enabled", L"") == L"0");
+    menu::handle(VK_RIGHT);
+    assert(current.tagEnabled && read(L"TagLink", L"Enabled", L"") == L"1");
+    menu::row = menu::Tag;
+    menu::handle(VK_RETURN);
+    assert(!menu::visible(menu::TagEnabled));
     menu::row = menu::Meditation;
     menu::handle(VK_RETURN);
     assert(!menu::visible(menu::Enabled));

@@ -3,11 +3,12 @@
 #include "menu-input.h"
 
 namespace menu {
-enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, General, MenuKey, Language, Reset, Count };
+enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, Tag, TagEnabled, General, MenuKey, Language, Reset, Count };
 inline Row row = Meditation;
 inline bool expanded[Count]{};
 constexpr Row group(Row item) {
-    return item < Lighting ? Meditation : item < Ride ? Lighting : item < Salon ? Ride : item < General ? Salon : General;
+    return item < Lighting ? Meditation : item < Ride ? Lighting : item < Salon ? Ride :
+        item < Tag ? Salon : item < General ? Tag : General;
 }
 inline bool visible(Row item) { return group(item) == item || expanded[group(item)]; }
 inline void move(int direction) {
@@ -28,6 +29,8 @@ constexpr ui::Label NAMES[]{
     {"家庭镜子", "Home Mirror"},
     {"沙龙列表", "Salon list"},
     {"沙龙解锁方式", "Salon access"},
+    {"据点联动标记", "Group tagging"},
+    {"启用据点联动标记", "Enable group tagging"},
     {"通用设置", "General"},
     {"菜单快捷键", "Menu shortcut"},
     {"语言 / Language", "Language / 语言"},
@@ -44,6 +47,8 @@ constexpr ui::Label HELP[]{
     GROUP_HELP,
     {"关闭后在家庭镜子中不注入沙龙列表，恢复原版镜子（可能避免卡顿）。", "Turn off to restore the vanilla home mirror without the salon list (may avoid the pause)."},
     {"访问模式下，到店打开服务菜单即可解锁。", "Visit a salon and open its menu to unlock it."},
+    GROUP_HELP,
+    {"开启后，用望远镜标记据点敌人会联动标记或取消同据点敌人。", "Tag or untag an outpost enemy to tag or untag the whole outpost."},
     GROUP_HELP,
     {"按回车录入打开或关闭本菜单的组合键。", "Press Enter to change the menu shortcut."},
     {"左右切换语言，立即生效。", "Use left or right to switch languages instantly."},
@@ -63,6 +68,8 @@ inline std::string value(Row item) {
     case Salon:
     case SalonList: return o.salonEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
     case SalonMode: return o.visitedOnly ? ui::text("访问后解锁", "Visited only") : ui::text("全部解锁", "All salons");
+    case Tag:
+    case TagEnabled: return o.tagEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
     case Language: return o.english ? "English" : "简体中文";
     case General:
     case MenuKey: return settings::label(o.menu);
@@ -97,6 +104,7 @@ inline void change(int direction) {
     case Light: next.lightLevel = std::clamp(next.lightLevel + direction, 0, settings::MAX_LIGHT_LEVEL); break;
     case SalonList: next.salonEnabled = !next.salonEnabled; break;
     case SalonMode: next.visitedOnly = !next.visitedOnly; break;
+    case TagEnabled: next.tagEnabled = !next.tagEnabled; break;
     case Language: next.english = !next.english; break;
     case Reset: mode = Mode::Confirm; return;
     default: mode = Mode::Capture; return;
@@ -146,7 +154,7 @@ inline bool handle(unsigned combo) {
     } else if (pad && key == VK_RETURN && row == MenuKey) {
         message = ui::text("修改键盘快捷键请使用键盘。", "Use the keyboard to change shortcuts.");
     } else if (key == VK_RETURN || ((key == VK_LEFT || key == VK_RIGHT) &&
-               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == Language))) {
+               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == TagEnabled || row == Language))) {
         change(key == VK_LEFT ? -1 : 1);
     }
     return true;
