@@ -12,6 +12,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 | 快速冥想         | 长按 **E** 一秒完成冥想，保留结束动画和奖励。                    |
 | 地图快速打车     | 在地图上设置目的地后，长按 **T** 一秒直接叫车。                  |
 | 家庭镜子扩展     | 在家照镜子就能选用全城 18 家沙龙的服务，也可以只显示去过的门店。 |
+| 据点联动标记     | 用望远镜标记据点敌人时，会同时标记或取消同一据点的其他敌人。     |
 
 ## 安装
 
@@ -86,6 +87,17 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 
 </details>
 
+<details>
+<summary><strong>据点联动标记</strong></summary>
+
+在据点用望远镜标记一名敌人，约 150 米范围内属于同一据点的其他敌人也会被标记。再次标记该敌人取消标记时，同一据点的其他敌人也会一起取消。
+
+游戏只会处理当前瞄准的敌人，本功能把同样的标记或取消操作应用到该据点的其他成员。只对与目标归属相同、处于同一任务、同一脚本和同一关系组的据点敌人生效，附近的野外敌人、已死亡敌人、玩家和其他归属的 NPC 不会受影响。
+
+据点联动标记默认开启，可在「据点联动标记 → 启用据点联动标记」中关闭。
+
+</details>
+
 快速冥想和地图快速打车的手柄提示统一使用 Xbox 图标。使用 PlayStation 手柄时，**X** 对应 **□**，**Y** 对应 **△**。
 
 <details>
@@ -97,7 +109,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-生成的压缩包为 `dist/LittleViceTweaks-v1.1.0.zip`。
+生成的压缩包为 `dist/LittleViceTweaks-v1.2.0.zip`。
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) 提供插件加载、输入和绘制接口。
 - 车辆和灯光接口编号来自 [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h) 引用的 [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），本项目改用 C ABI 调用。

@@ -6,12 +6,13 @@ Little Vice Tweaks is a collection of small quality-of-life improvements for GTA
 
 ## Features at a glance
 
-| Feature | What it does |
-| --- | --- |
-| Extra lighting (beta) | Lights up the road ahead and both shoulders at night. Choose from 10 levels. Off by default. |
-| Quick meditation | Hold **E** for one second to finish meditation with the usual ending animation and rewards. |
-| Request a ride from the map | Set a waypoint and hold **T** for one second to request a RydeMe ride. |
-| Home mirror salons | Browse all 18 salons from your mirror at home, or show only the ones you’ve visited. |
+| Feature                     | What it does                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| Extra lighting (beta)       | Lights up the road ahead and both shoulders at night. Choose from 10 levels. Off by default. |
+| Quick meditation            | Hold **E** for one second to finish meditation with the usual ending animation and rewards.  |
+| Request a ride from the map | Set a waypoint and hold **T** for one second to request a RydeMe ride.                       |
+| Home mirror salons          | Browse all 18 salons from your mirror at home, or show only the ones you’ve visited.         |
+| Group tagging               | Tag or untag an outpost enemy with binoculars to tag or untag the rest of that outpost.      |
 
 ## Installation
 
@@ -41,9 +42,9 @@ If the light flickers, try opening and closing the radio wheel without changing 
 
 At a meditation spot, wait for **Quick Finish** to appear in the lower right. Hold the button below for **one second**, or press **Ctrl + 0** to finish immediately.
 
-| Keyboard | Xbox | PlayStation |
-| --- | --- | --- |
-| **E** | **X** | **□** |
+| Keyboard | Xbox  | PlayStation |
+| -------- | ----- | ----------- |
+| **E**    | **X** | **□**       |
 
 The game plays the usual ending animation and grants your rewards.
 
@@ -54,9 +55,9 @@ The game plays the usual ending animation and grants your rewards.
 
 Set a waypoint on the map and hold the button below for **one second**. The map closes automatically and RydeMe sends a standard car. You can leave your phone in your pocket.
 
-| Keyboard | Xbox | PlayStation |
-| --- | --- | --- |
-| **T** | **Y** | **△** |
+| Keyboard | Xbox  | PlayStation |
+| -------- | ----- | ----------- |
+| **T**    | **Y** | **△**       |
 
 If a driver is already on the way, requesting another ride cancels the previous booking and uses your current waypoint for the new one.
 
@@ -73,16 +74,27 @@ Use the mirror at home as Lucia or Jason. Choose a salon below the usual styling
 
 Go to **General → Salon access** to choose which salons appear in the mirror.
 
-| Mode | Salons shown in the mirror |
-| --- | --- |
-| All salons (default) | All 18 salons, sorted by name. Visits in this mode leave your visit history unchanged. |
-| Visited only | Salons you’ve visited in this mode, in the order you first visited them. Until your first visit, only the usual home options appear. |
+| Mode                 | Salons shown in the mirror                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| All salons (default) | All 18 salons, sorted by name. Visits in this mode leave your visit history unchanged.                                               |
+| Visited only         | Salons you’ve visited in this mode, in the order you first visited them. Until your first visit, only the usual home options appear. |
 
 With **Visited only** enabled, visit a salon and open its service menu. You don’t need to buy anything. Once you see the unlock notification, the salon will appear the next time you use your mirror.
 
 Both characters and all saves share one visit history. Earlier visits don’t count. Switching modes preserves your list.
 
 Available items and categories still depend on the character, salon and story progress.
+
+</details>
+
+<details>
+<summary><strong>Group tagging</strong></summary>
+
+At an outpost, tag an enemy with your binoculars. Other members of the same outpost within about 150 meters are tagged as well. Tag the enemy again to untag them, and those enemies are untagged too.
+
+The game changes only the enemy you’re looking at; this mod applies the same tag or untag action to the rest of the outpost. It only affects outpost enemies that share the target’s owner, mission, script and relation group, so nearby wild enemies, dead enemies, the player and NPCs from other groups are left alone.
+
+Group tagging is on by default. To turn it off, go to **Group tagging → Enable group tagging**.
 
 </details>
 
@@ -97,7 +109,7 @@ Install Visual Studio 2022 with the **Desktop development with C++** workload. R
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-The build writes `LittleViceTweaks-v1.1.0.zip` to `dist/`.
+The build writes `LittleViceTweaks-v1.2.0.zip` to `dist/`.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
 - Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.
