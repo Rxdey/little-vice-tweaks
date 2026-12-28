@@ -102,7 +102,7 @@ void run() {
         story::initialize();
         runtime::inputBlock::enabled=true;
         const int hooked=runtime::inputBlock::install();
-        logLine(hooked ? "[LVT] VISE keyboard block patched" : "[LVT] VISE keyboard block unavailable");
+        logLine(hooked ? "[LVT] VISE keyboard block patched (single-pass)" : "[LVT] VISE keyboard block unavailable");
     }
     if (!settings::load(pluginModule)) {
         logLine("[LittleViceTweaks] Cannot initialize LittleViceTweaks/settings.ini");

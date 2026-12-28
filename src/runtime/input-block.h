@@ -23,13 +23,36 @@ using RawBufferFn = UINT (WINAPI *)(PRAWINPUT, PUINT, UINT);
 
 inline bool enabled{};
 inline bool armed{};
-inline unsigned checks{};
 inline std::atomic<ULONGLONG> until{};
 inline std::atomic<void*> originalAsync{};
 inline std::atomic<void*> originalKey{};
 inline std::atomic<void*> originalState{};
 inline std::atomic<void*> originalRawData{};
 inline std::atomic<void*> originalRawBuffer{};
+inline std::atomic<void*> systemAsync{};
+inline std::atomic<void*> systemKey{};
+inline std::atomic<void*> systemState{};
+inline std::atomic<void*> systemRawData{};
+inline std::atomic<void*> systemRawBuffer{};
+inline thread_local bool reenteredAsync{};
+inline thread_local bool reenteredKey{};
+inline thread_local bool reenteredState{};
+inline thread_local bool reenteredRawData{};
+inline thread_local bool reenteredRawBuffer{};
+
+// 其他 Mod 可能在启动后再次包装同一批导入；运行时重复 patch 会把对方包住我们的
+// Hook 当成原始函数保存，形成环。这里只在 install 时 patch 一次，并在同一 Hook
+// 重入时直接转交 user32 的真实实现作为兜底。
+struct HookScope {
+    bool& reentered;
+    bool first;
+    explicit HookScope(bool& flag) : reentered(flag), first(!flag) {
+        if (first) reentered = true;
+    }
+    ~HookScope() {
+        if (first) reentered = false;
+    }
+};
 
 inline bool active() {
     return enabled && GetTickCount64() < until.load(std::memory_order_acquire);
@@ -54,18 +77,33 @@ inline void maskRaw(RAWINPUT* raw, UINT bytes) {
 }
 
 inline SHORT WINAPI asyncHook(int vk) {
+    const HookScope scope{reenteredAsync};
+    if (!scope.first) {
+        const auto real = reinterpret_cast<AsyncFn>(systemAsync.load(std::memory_order_relaxed));
+        return real ? real(vk) : 0;
+    }
     if (active() && keyboardKey(vk)) return 0;
     const auto next = reinterpret_cast<AsyncFn>(originalAsync.load(std::memory_order_acquire));
     return next ? next(vk) : 0;
 }
 
 inline SHORT WINAPI keyHook(int vk) {
+    const HookScope scope{reenteredKey};
+    if (!scope.first) {
+        const auto real = reinterpret_cast<KeyStateFn>(systemKey.load(std::memory_order_relaxed));
+        return real ? real(vk) : 0;
+    }
     if (active() && keyboardKey(vk)) return 0;
     const auto next = reinterpret_cast<KeyStateFn>(originalKey.load(std::memory_order_acquire));
     return next ? next(vk) : 0;
 }
 
 inline BOOL WINAPI stateHook(PBYTE state) {
+    const HookScope scope{reenteredState};
+    if (!scope.first) {
+        const auto real = reinterpret_cast<KeyboardStateFn>(systemState.load(std::memory_order_relaxed));
+        return real ? real(state) : FALSE;
+    }
     const auto next = reinterpret_cast<KeyboardStateFn>(originalState.load(std::memory_order_acquire));
     const BOOL ok = next ? next(state) : FALSE;
     if (ok && state && active()) {
@@ -76,6 +114,11 @@ inline BOOL WINAPI stateHook(PBYTE state) {
 }
 
 inline UINT WINAPI rawDataHook(HRAWINPUT input, UINT command, LPVOID data, PUINT size, UINT header) {
+    const HookScope scope{reenteredRawData};
+    if (!scope.first) {
+        const auto real = reinterpret_cast<RawDataFn>(systemRawData.load(std::memory_order_relaxed));
+        return real ? real(input, command, data, size, header) : static_cast<UINT>(-1);
+    }
     const auto next = reinterpret_cast<RawDataFn>(originalRawData.load(std::memory_order_acquire));
     const UINT result = next ? next(input, command, data, size, header) : static_cast<UINT>(-1);
     if (result != static_cast<UINT>(-1) && active() && data && command == RID_INPUT)
@@ -84,6 +127,11 @@ inline UINT WINAPI rawDataHook(HRAWINPUT input, UINT command, LPVOID data, PUINT
 }
 
 inline UINT WINAPI rawBufferHook(PRAWINPUT data, PUINT size, UINT header) {
+    const HookScope scope{reenteredRawBuffer};
+    if (!scope.first) {
+        const auto real = reinterpret_cast<RawBufferFn>(systemRawBuffer.load(std::memory_order_relaxed));
+        return real ? real(data, size, header) : static_cast<UINT>(-1);
+    }
     const auto next = reinterpret_cast<RawBufferFn>(originalRawBuffer.load(std::memory_order_acquire));
     const UINT count = next ? next(data, size, header) : static_cast<UINT>(-1);
     if (count == static_cast<UINT>(-1) || count == 0u || !active() || !data || !size || *size == 0u)
@@ -172,8 +220,19 @@ inline int patchModule() {
     return patched;
 }
 
+inline void resolveSystem() {
+    const HMODULE user = GetModuleHandleW(L"user32.dll");
+    if (!user) return;
+    systemAsync.store(reinterpret_cast<void*>(GetProcAddress(user, "GetAsyncKeyState")), std::memory_order_relaxed);
+    systemKey.store(reinterpret_cast<void*>(GetProcAddress(user, "GetKeyState")), std::memory_order_relaxed);
+    systemState.store(reinterpret_cast<void*>(GetProcAddress(user, "GetKeyboardState")), std::memory_order_relaxed);
+    systemRawData.store(reinterpret_cast<void*>(GetProcAddress(user, "GetRawInputData")), std::memory_order_relaxed);
+    systemRawBuffer.store(reinterpret_cast<void*>(GetProcAddress(user, "GetRawInputBuffer")), std::memory_order_relaxed);
+}
+
 inline int install() {
     if (!enabled) return 0;
+    resolveSystem();
     return patchModule();
 }
 
@@ -185,7 +244,6 @@ inline void arm() {
 inline void block(std::uint32_t what) {
     if (!enabled || !(what & KEYBOARD)) return;
     armed = true;
-    if ((++checks % 64u) == 1u) patchModule();
     until.store(GetTickCount64() + LAPSE_MS, std::memory_order_release);
 }
 
