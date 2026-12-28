@@ -1,7 +1,7 @@
 param([switch]$Package, [switch]$Test)
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
-$version = '1.2.0'
+$version = '1.2.1'
 $dest = Join-Path $repo 'build'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

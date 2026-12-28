@@ -109,7 +109,7 @@ Install Visual Studio 2022 with the **Desktop development with C++** workload. R
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-The build writes `LittleViceTweaks-v1.2.0.zip` to `dist/`.
+The build writes `LittleViceTweaks-v1.2.1.zip` to `dist/`.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
 - Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.
