@@ -13,10 +13,14 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 | 地图快速打车     | 在地图上设置目的地后，长按 **T** 一秒直接叫车。                  |
 | 家庭镜子扩展     | 在家照镜子就能选用全城 18 家沙龙的服务，也可以只显示去过的门店。 |
 | 据点联动标记     | 用望远镜标记据点敌人时，会同时标记或取消同一据点的其他敌人。     |
+| 展柜联动（实验） | 默认开启。击碎一个珠宝展柜后，同店检测到的其他展柜会依次击碎。 |
+| 珠宝拾取（实验） | 默认关闭。可合并拾取单柜珠宝，或从同店已击碎的展柜中填满当前背包。 |
 
 ## 安装
 
 已在 Windows x64、GTA VI Xbox Series 1.0.2.1、[Vodka](https://github.com/skuza-oss/vodka) 以及 [ViceHook](https://github.com/0x000NULL/vicehook) / [VISE](https://github.com/letilav0/VISE) 环境下测试。
+
+展柜联动和珠宝拾取已在 Vodka 搭配 VISE 0.7.1 的环境下进行游戏内测试。两项功能仍处于实验阶段。
 
 1. 使用 [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) 或 [VISE](https://github.com/letilav0/VISE) 启用原生模组加载；VISE 请在 `vise.ini` 中启用 overlay。
 2. 从本仓库的 Releases 下载压缩包，将其中的 `LittleViceTweaks.asi` 解压到 ViceHook 的 `mods` 目录或 VISE 的 `plugins` 目录。
@@ -98,6 +102,32 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 
 </details>
 
+<details>
+<summary><strong>展柜联动（实验）</strong></summary>
+
+在珠宝店用原版交互击碎任意一个展柜后，同一家店铺的其他展柜会按设定的间隔依次自动击碎，并正常切换为拾取交互，可以照常收集珠宝。
+
+只联动属于同一家店铺的展柜，其他店铺或其他分组的展柜以及已经破碎的展柜不受影响。
+
+如果联动时未检测到某个展柜实体，该展柜可能会被遗漏。可以手动击碎遗漏的展柜。
+
+展柜联动默认开启，可在「展柜联动（实验） → 启用展柜联动」中关闭。「击碎间隔」可调整相邻两个展柜的击碎间隔，范围 50–1000 毫秒，默认 100 毫秒。
+
+</details>
+
+<details>
+<summary><strong>珠宝拾取（实验）</strong></summary>
+
+在「珠宝拾取（实验） → 拾取模式」中选择。游戏在玻璃破碎时分组，建议在击碎展柜前设置。
+
+- **关闭** 为默认选项，保留原版拾取分组。
+- **展柜合并拾取** 只拿当前展柜的珠宝。
+- **填满背包拾取** 从当前柜开始，按随身背包余量拾取同店其他已碎展柜的珠宝。优先清空整柜，只在余量凑不齐时取部分珠宝。装满一个包后，再次交互可装下一包。
+
+余量未知或两包已满时，仅让游戏判断能否拾取主目标。按原版容量和物品体积估算余量。改变容量或物品体积的模组可能影响估算。
+
+</details>
+
 快速冥想和地图快速打车的手柄提示统一使用 Xbox 图标。使用 PlayStation 手柄时，**X** 对应 **□**，**Y** 对应 **△**。
 
 <details>
@@ -109,7 +139,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-生成的压缩包为 `dist/LittleViceTweaks-v1.2.1.zip`。
+生成的压缩包为 `dist/LittleViceTweaks-v1.3.2.zip`。
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) 提供插件加载、输入和绘制接口。
 - 车辆和灯光接口编号来自 [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h) 引用的 [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），本项目改用 C ABI 调用。

@@ -29,7 +29,6 @@ void replaceRide(Cell now, Cell sent, Cell service, const orderProbe::Snapshot& 
     const Cell args[]{service, 1};
     Cell result{};
     const BOOL called = runtime::callScript(0x0E8E47D1,0x3E54B3,args,2,&result,1);
-    trace(now,"ride cancel call=%d result=%u",int(called),U(result));
     if (!called) return scriptCallFailed(now);
     if (U(result) != 1) return cancelRide(now,"game rejected cancellation");
     cancellingService = service;
@@ -52,7 +51,7 @@ void submitRide(Cell now, Cell sent) {
     if (!idle && cancellationFor == sent) return;
     if (!checkHost()) return cancelRide(now,"unsupported host");
     // 先检查新单资格，避免受限时取消已有接驾订单。
-    const auto reason = availability::check(now,&state,true);
+    const auto reason = availability::check(&state);
     if (reason == availability::Reason::Suspended)
         return cancelRide(now,"suspended",ui::text("坐我行 · 暂被停用","RydeMe · Suspended"));
     if (reason == availability::Reason::Busy)
@@ -70,11 +69,9 @@ void submitRide(Cell now, Cell sent) {
     const auto args = rideInput::orderArgs(service,point);
     Cell result{};
     const auto outcome = rideInput::submit(runtime::callScript,args,result);
-    trace(now,"ride call=%d result=%u",outcome!=rideInput::Outcome::Failed,U(result));
     if (outcome==rideInput::Outcome::Failed) return scriptCallFailed(now);
     availability::observeUntil = now + 10000;
     availability::nextPoll = 0;
-    availability::havePrevious = false;
     showNotification(outcome==rideInput::Outcome::Submitted ? ui::text("已提交普通叫车请求","Standard ride requested") :
         ui::text("叫车请求未获确认","Ride request not confirmed"));
 }

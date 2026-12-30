@@ -13,10 +13,14 @@ Little Vice Tweaks is a collection of small quality-of-life improvements for GTA
 | Request a ride from the map | Set a waypoint and hold **T** for one second to request a RydeMe ride.                       |
 | Home mirror salons          | Browse all 18 salons from your mirror at home, or show only the ones you’ve visited.         |
 | Group tagging               | Tag or untag an outpost enemy with binoculars to tag or untag the rest of that outpost.      |
+| Display case linking (Experimental) | On by default. Smash one case to break other detected cases in the same store in sequence. |
+| Jewelry pickup (Experimental) | Off by default. Pick up one case at a time or fill the current bag from broken cases in the same shop. |
 
 ## Installation
 
 Tested on Windows x64 with GTA VI Xbox Series build 1.0.2.1, [Vodka](https://github.com/skuza-oss/vodka), and [ViceHook](https://github.com/0x000NULL/vicehook) or [VISE](https://github.com/letilav0/VISE).
+
+Display case linking and jewelry pickup have been tested in-game with Vodka and VISE 0.7.1. Both features remain experimental.
 
 1. Enable native mod loading with [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) or [VISE](https://github.com/letilav0/VISE). For VISE, enable the overlay in `vise.ini`.
 2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into ViceHook’s `mods` folder or VISE’s `plugins` folder.
@@ -98,6 +102,32 @@ Group tagging is on by default. To turn it off, go to **Group tagging → Enable
 
 </details>
 
+<details>
+<summary><strong>Display case linking (Experimental)</strong></summary>
+
+Smash any display case in a jewelry store with the normal interaction prompt, and the other cases in the same store break one by one at a steady interval. They switch to the normal loot prompt, so you can collect the jewelry as usual.
+
+Only cases that belong to the same store are linked. Cases in other stores or other groups, and cases that are already broken, are left alone.
+
+If the mod fails to detect a case when linking starts, it may skip that case. You can still smash it manually.
+
+Display case linking is on by default. Go to **Case linking (Experimental) → Enable case linking** to turn it off, or **Break interval** to change the delay between cases from 50 to 1000 ms (default 100 ms).
+
+</details>
+
+<details>
+<summary><strong>Jewelry pickup (Experimental)</strong></summary>
+
+Set **Jewelry pickup (Experimental) → Pickup mode** before breaking the glass. The game assigns groups when each case breaks.
+
+- **Off** (default) keeps the game's original groups.
+- **One case** collects from the case you interact with.
+- **Fill bag** also takes jewelry from other broken cases in the same shop. It favors whole cases and uses the remaining space in one carried bag per pickup. Interact again for the next bag.
+
+If bag space is unknown or both bags appear full, only the primary item goes through the game’s pickup check. Capacity estimates use the game's standard bag and item sizes. Mods that change those sizes may give different results.
+
+</details>
+
 Quick meditation and map ride requests use Xbox button prompts. On a PlayStation controller, press **□** for **X** and **△** for **Y**.
 
 <details>
@@ -109,7 +139,7 @@ Install Visual Studio 2022 with the **Desktop development with C++** workload. R
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-The build writes `LittleViceTweaks-v1.2.1.zip` to `dist/`.
+The build writes `LittleViceTweaks-v1.3.2.zip` to `dist/`.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
 - Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.

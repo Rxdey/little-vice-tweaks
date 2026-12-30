@@ -49,8 +49,7 @@ inline Cell cutoff{};
 inline void collect(Cell now, Entity center) {
     static Cache next;
     next.clear();
-    std::string status;
-    const bool ok = tagRoster::nearby(center, status, [](Entity e) { next.add(e); });
+    const bool ok = tagRoster::nearby(center, [](Entity e) { next.add(e); });
     cache.refresh = now + REFRESH_MS;
     if (!ok) return;
     // 保留跨轮次的前态，避免刷新列表的那一帧刚好按键时丢失证据。
@@ -103,22 +102,18 @@ inline void freeze(Cell now) {
     cutoff = waiting(now) ? cache.physicalAt : now;
 }
 
-inline Sample resolve(Cell now, std::string& log) {
+inline Sample resolve() {
     Sample match{};
-    U compared{}, changed{};
+    U changed{};
     for (U i = 0; i < cache.size; ++i) {
         const auto prior = cache.rows[i].baseline(cutoff);
         if (!prior.at) continue;
         const int state = tagState::query(prior.ped);
         if (state == tagState::UNKNOWN) continue;
-        ++compared;
         if (state == prior.value) continue;
         ++changed;
         match = prior;
-        tagState::record(log, "delta-before", prior);
-        tagState::record(log, "delta-after", {now, prior.ped, state});
     }
-    log += "delta compared=" + std::to_string(compared) + " changed=" + std::to_string(changed) + "\n";
     // 多个变化可能来自任务事件，不能凭准星猜测。
     return changed == 1 ? match : Sample{};
 }

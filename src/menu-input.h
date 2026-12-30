@@ -1,5 +1,6 @@
 #pragma once
 #include <Xinput.h>
+#include "menu-actions.h"
 
 namespace menu {
 struct InputGuard {
@@ -18,31 +19,8 @@ struct InputGuard {
 inline InputGuard guard;
 inline bool usingPad{};
 
-// 部分启动器仍会把方向键传给游戏。仅在菜单及松键缓冲期间按帧禁用电台动作。
-constexpr Cell DISABLE_CONTROL_ACTION = 0xF863094301664992;
-constexpr U RADIO_CONTROLS[]{
-    0x22E0F7E7, 0x9785CE13, // INPUT_VEH_NEXT_RADIO / PREV_RADIO
-    0xF7FA2DDC, 0x0A94C4FF, // INPUT_VEH_NEXT_RADIO_TRACK / PREV_RADIO_TRACK
-    0xCD5E4FF4              // INPUT_VEH_RADIO_ON_OFF
-};
-inline void blockRadioActions() {
-    static const bool supported = [] {
-        if (getGameVersion() == 1794606036 && nativeExists(DISABLE_CONTROL_ACTION)) return true;
-        logLine("[LittleViceTweaks] Radio control blocking unavailable");
-        return false;
-    }();
-    if (!supported) return;
-    for (U control : RADIO_CONTROLS) {
-        nativeInit(DISABLE_CONTROL_ACTION);
-        nativePush64(0);
-        nativePush64(control);
-        nativePush64(1);
-        nativeCall();
-    }
-}
-
 inline bool navigationHeld(WORD buttons) {
-    constexpr WORD KEYS = XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT;
+    constexpr WORD KEYS = XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | DPAD;
     return (buttons & KEYS) != 0;
 }
 

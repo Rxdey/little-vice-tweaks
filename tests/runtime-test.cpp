@@ -36,7 +36,11 @@ void checkRouting() {
     vise_host_api_v1 host{};
     host.register_hook=registerMock;
     runtime::host=&host;
-    for (Cell rva : {0x41AA50,0x2324020,0x44D0A50}) {
+    // 覆盖展柜联动与珠宝拾取在 VISE 桥接下的相对地址转换。
+    for (Cell rva : {0x41AA50,0x2324020,0x44D0A50,
+        0x2dde670,0x2dde400,
+        0x3eabd20,0x3eac0e0,0x3eabb70,0x3eae0f0,0x2ed9060,0x36ec7d0,0x2de0040,
+        0x2ddfb90,0x2de1fd0,0x2fae020,0x2ddfea0,0x2de2460}) {
         expectedRva=rva;
         assert(runtime::installHook(nullptr,base+rva,nullptr,nullptr,&prefix,1)==1);
     }

@@ -99,7 +99,6 @@ void chunk(Cell now) {
     search.cursor = 0;
     if (++search.space < std::size(search.heap.spaces)) return;
     search.running = false;
-    trace(now, "order candidates=%u matches=%u errors=%u", search.hits, search.matches, search.errors);
     if (search.matches == 1 && !search.errors) object = search.candidate;
 }
 
@@ -117,7 +116,6 @@ bool locate(Cell now) {
         search.heap.begin();
         if (search.heap.done) return false;
         search.running = true;
-        trace(now,"locating ride service");
     }
     chunk(now);
     return object != 0;

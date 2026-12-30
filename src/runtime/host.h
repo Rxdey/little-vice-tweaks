@@ -32,6 +32,9 @@ inline int installHook(HMODULE owner,void* target,void* callback,void** original
         static_cast<const BYTE*>(prefix),U(bytes),0};
     vise_handle_t handle{};
     const auto status=host->register_hook(host->ctx,&desc,&handle);
+#ifndef LVT_DEV
+    if (status==VISE_OK && handle.id) return 1;
+#endif
     char line[112]{};
     std::snprintf(line,sizeof line,"[LVT] VISE hook rva=%llX status=%d handle=%u",
         desc.target_rva,int(status),handle.id);
@@ -44,7 +47,8 @@ inline bool hasModule(U threadId,U module) {
     if (!bridge) return scriptStatics(threadId,module)!=nullptr;
     if (!threadId || !story::entry || story::stopped) return false;
     const bool found=story::current(module).program!=0;
-    // 目录轮询时只记录状态变化，避免逐帧刷日志。
+#ifdef LVT_DEV
+    // 仅开发构建追踪脚本模块状态切换。
     static int last[3]{-1,-1,-1};
     const int index=module==story::SALON ? 1 : module==story::RIDE ? 2 : 0;
     if (last[index]!=int(found)) {
@@ -53,6 +57,7 @@ inline bool hasModule(U threadId,U module) {
         logLine(line);
         last[index]=int(found);
     }
+#endif
     return found;
 }
 

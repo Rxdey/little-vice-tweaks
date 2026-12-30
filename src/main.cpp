@@ -10,6 +10,7 @@
 #include "runtime/host.h"
 #include "runtime/input-block.h"
 #include "menu.h"
+#include "menu-protection.h"
 #include "game-menu.h"
 #include "meditation/feature.h"
 #include "ride-input.h"
@@ -18,47 +19,56 @@
 #include "ride-probe.h"
 #include "mirror-probe.h"
 #include "tag-probe.h"
+#include "case-link.h"
+#include "loot-probe.h"
 
 namespace {
+// 与 build.ps1 的打包版本保持一致。
+#ifdef LVT_DEV
+constexpr char VERSION[] = "1.3.2-dev";
+#else
+constexpr char VERSION[] = "1.3.2";
+#endif
 HMODULE pluginModule{};
 bool ready{}, finishKey{};
 
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
 void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL repeat, BOOL up) {
-    if (key == VK_RIGHT && !repeat && !up && tagProbe::active.load()) tagProbe::keyTap = true;
     if (!ready || repeat || up || key >= 256 ||
         (key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU)) return;
+    if (menu::open && !menuInput::owns()) return;
     if (key >= VK_GAMEPAD_A && key <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT) {
-        if (menu::handle(key)) finishKey = false;
+        if (menu::handle(key)) {
+            menu::actions.note(WORD(key));
+            finishKey=false;
+        }
         return;
     }
-    mirror::navigation(key);
-    const unsigned combo = key | (down(VK_CONTROL) ? settings::CTRL : 0u) |
-        (down(VK_SHIFT) ? settings::SHIFT : 0u) | (alt || down(VK_MENU) ? settings::ALT : 0u);
+    const unsigned combo = key | (menuInput::down(VK_CONTROL) ? settings::CTRL : 0u) |
+        (menuInput::down(VK_SHIFT) ? settings::SHIFT : 0u) | (alt || menuInput::down(VK_MENU) ? settings::ALT : 0u);
+    if (menu::open && (combo&settings::ALT) && (key==VK_RETURN || key==VK_ESCAPE || key==VK_F4)) return;
     if (menu::handle(combo)) {
         finishKey = false;
+        menu::actions.note(WORD(key));
         runtime::armInputBlock();
         return;
     }
-    if (combo == (settings::ALT | '9')) {
-        mirror::toggle = true;
-        return;
-    }
-    if (combo == (settings::ALT | '7') || combo == (settings::ALT | '8')) {
-        mirror::launchKey=key;
-        return;
-    }
+    if (key==VK_RIGHT && tagProbe::active.load()) tagProbe::keyTap=true;
     if (combo == settings::current.finish && settings::current.enabled) finishKey = true;
 }
 
 void tick(bool supported) {
+    const Cell tickStart=GetTickCount64();
+    caseLink::step(tickStart);
+    lootProbe::step(tickStart);
     headlights::step();
     const bool pressed = finishKey;
     finishKey = false;
     // 游戏接管菜单后立即归还输入，返回游戏时不自动重开设置。
     if ((menu::open || menu::swallowFrame || menu::guard.closing) && gameMenu::active()) {
         menu::dismiss();
+        menuInput::release();
         meditation::hold = {};
         return;
     }
@@ -68,12 +78,10 @@ void tick(bool supported) {
     tagProbe::step(now, connected, pad.buttons, menu::open || menu::swallowFrame || menu::guard.closing,
         (connected && pad.leftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) || down(VK_RBUTTON),
         settings::current.tagEnabled);
-    mirror::step(now,pad.buttons,menu::open || ((mirror::active || mirror::shopStarted || mirror::liveSalon.busy()) && gameMenu::active()));
+    mirror::step(now,menu::open || ((mirror::shopStarted || mirror::liveSalon.busy()) && gameMenu::active()));
     rideProbe::step(now, pad);
-    const bool held = down(VK_ESCAPE) || menu::navigationHeld(pad.buttons);
+    const bool held = menuInput::down(VK_ESCAPE) || menuInput::down(VK_BACK) || menu::navigationHeld(pad.buttons);
     if (menu::guard.block(now, menu::open || menu::swallowFrame, held)) {
-        runtime::blockGameInput(3);
-        menu::blockRadioActions();
         menu::swallowFrame = false;
         meditation::hold = {};
         RECT bounds{};
@@ -82,11 +90,20 @@ void tick(bool supported) {
         if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId() ||
             !GetClientRect(window, &bounds) || bounds.right <= 0 || bounds.bottom <= 0) {
             menu::dismiss();
+            menuInput::release();
             return;
         }
+        if (menu::open) {
+            if (!menuInput::claim(pluginModule)) return;
+        } else if (!menuInput::owns()) {
+            menuInput::release();
+            return;
+        }
+        menuInput::protect(window,pad.buttons,now);
         if (menu::open) menu::draw(bounds);
         return;
     }
+    if (menuInput::published || menuInput::owner || menu::actions.pending) menuInput::release();
     if (supported && settings::current.enabled) meditation::step(GetTickCount64(), pressed);
     else {
         meditation::hold = {};
@@ -117,9 +134,19 @@ void run() {
         logLine("[LittleViceTweaks] Meditation unavailable: unsupported build or missing native");
         showNotification(ui::text("快速冥想不可用，请检查游戏版本和插件框架", "Quick Meditation unavailable. Check game and mod loader versions."));
     }
+    menuInput::initialize();
+    unloadHandlerRegister(pluginModule,menuInput::release);
     ready = true;
-    const auto tip = ui::text("Little Vice Tweaks  ·  设置  ", "Little Vice Tweaks  ·  Settings  ") + settings::label(settings::current.menu);
-    showNotification(tip.c_str());
+    // 启动只播报这一条就绪提示，其余启动状态写入日志。
+    caseLink::install(pluginModule);
+    unloadHandlerRegister(pluginModule, caseLink::unload);
+    if (!lootProbe::install(pluginModule))
+        showNotification(ui::text("珠宝拾取不可用，请检查日志","Jewelry pickup unavailable. Check logs."));
+    else {
+        char readyTip[96]{};
+        std::snprintf(readyTip,sizeof readyTip,ui::text("LittleViceTweaks v%s 已加载","LittleViceTweaks v%s loaded"),VERSION);
+        showNotification(readyTip);
+    }
     for (;;) {
         tick(supported);
         runtime::inputBlock::endTick();

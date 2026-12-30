@@ -57,15 +57,6 @@ inline Member read(Entity e) {
         get(tagProbe::DEAD) != 0, get(PLAYER) != 0};
 }
 
-inline void record(std::string& log, Entity e, const Member& m, const char* reason) {
-    char line[240]{};
-    std::snprintf(line, sizeof line,
-        "  %s ped=%016llX:%016llX owner=%08X candidateHash=%08X relation=%08X mission=%d dead=%d player=%d\n",
-        reason ? reason : "candidate", e[0], e[1], m.owner, m.script, m.relation,
-        int(m.mission), int(m.dead), int(m.player));
-    log += line;
-}
-
 struct ItemSet {
     const U id;
     ~ItemSet() { headlights::call(DESTROY, {id}); }
@@ -78,13 +69,12 @@ struct Snapshot {
 
 // 共用原有的临时集合查询，回调结束即释放，不跨帧保存游戏资源。
 template<class Visit>
-inline bool nearby(Entity anchor, std::string& log, Visit visit) {
+inline bool nearby(Entity anchor, Visit visit) {
     const auto pos = headlights::call(COORDS, {anchor[0], anchor[1], 0});
-    if (!headlights::positionValid(pos)) { log += "skip=invalid-position\n"; return false; }
+    if (!headlights::positionValid(pos)) return false;
     const U id = U(headlights::call(CREATE, {1})[0]);
     if (!U(headlights::call(VALID, {id})[0])) {
         logLine("[TagProbe] invalid temporary itemset");
-        log += "error=itemset\n";
         return false;
     }
     const ItemSet cleanup{id};
@@ -92,11 +82,8 @@ inline bool nearby(Entity anchor, std::string& log, Visit visit) {
     const U total = U(headlights::call(SET_SIZE, {id})[0]);
     if (found > INT_MAX || total > INT_MAX) {
         logLine("[TagProbe] invalid nearby count");
-        log += "error=count\n";
         return false;
     }
-    log += "radius=" + std::to_string(U(RADIUS)) + " found=" + std::to_string(found)
-        + " size=" + std::to_string(total) + " truncated=" + std::to_string(int(total > LIMIT)) + "\n";
     for (U i = 0; i < std::min(total, LIMIT); ++i) {
         const Cell item = headlights::call(ITEM, {i, id})[0];
         visit(headlights::call(ENTITY, {item}));
@@ -104,39 +91,27 @@ inline bool nearby(Entity anchor, std::string& log, Visit visit) {
     return true;
 }
 
-inline void scan(Cell now, const std::array<Entity, 3>& targets, std::string& log, Snapshot& snapshot) {
+inline void scan(const std::array<Entity, 3>& targets, Snapshot& snapshot) {
     snapshot.count = 0;
-    log += std::to_string(now) + " ROSTER ";
     const bool aim = isPed(targets[0]), locked = isPed(targets[1]);
-    if (aim && locked && targets[0] != targets[1]) { log += "skip=ambiguous\n"; return; }
-    if (!aim && !locked) { log += "skip=no-ped\n"; return; }
+    if ((aim && locked && targets[0] != targets[1]) || (!aim && !locked)) return;
     const Entity anchor = locked ? targets[1] : targets[0];
     const auto base = read(anchor);
-    if (const auto* reason = exclude(base, base)) {
-        log += "skip=" + std::string(reason) + "\n";
-        return;
-    }
+    if (exclude(base, base)) return;
     Snapshot raw;
-    if (!nearby(anchor, log, [&raw](Entity e) { raw.others[raw.count++] = e; })) return;
-    record(log, anchor, base, "anchor");
+    if (!nearby(anchor, [&raw](Entity e) { raw.others[raw.count++] = e; })) return;
     std::array<Entity, LIMIT> seen{};
-    U used{}, candidates{}, invalid{}, duplicates{};
-    bool anchorSeen{};
+    U used{}, candidates{};
     for (U i = 0; i < raw.count; ++i) {
         const Entity e = raw.others[i];
-        if (e == anchor) { anchorSeen = true; continue; }
-        if (!isPed(e)) { ++invalid; continue; }
+        if (e == anchor || !isPed(e)) continue;
         const auto end = seen.begin() + used;
-        if (std::find(seen.begin(), end, e) != end) { ++duplicates; continue; }
+        if (std::find(seen.begin(), end, e) != end) continue;
         seen[used++] = e;
         const auto member = read(e);
         const char* reason = exclude(base, member);
         if (!reason) snapshot.others[candidates++] = e;
-        record(log, e, member, reason);
     }
     snapshot.count = candidates;
-    log += "ROSTER end anchorSeen=" + std::to_string(int(anchorSeen)) +
-        " additional=" + std::to_string(candidates) + " excluded=" + std::to_string(used - candidates)
-        + " invalid=" + std::to_string(invalid) + " duplicates=" + std::to_string(duplicates) + "\n";
 }
 }

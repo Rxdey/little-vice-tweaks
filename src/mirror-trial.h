@@ -97,8 +97,6 @@ struct Trial {
         compact.ready=false;
         if (visible && !compact.build(home,groups,entries))
             trace("sorted compact unavailable actor=%08X",home.hash);
-        trace("salon order root=%08X visible=%u limited=%d",home.hash,visible,
-            int(settings::current.visitedOnly));
     }
 
     // 完整构建后一次替换根引用。
@@ -171,7 +169,6 @@ inline bool enableTrial(const Sources& src,U actor=LUCIA) {
         return false;
     }
     installed=next;
-    trace("salon installed actor=%08X rows=%u",actor,U(next->home.children.count));
     return true;
 }
 
@@ -191,7 +188,6 @@ inline void installCatalog(Cell now,bool retry) {
     if (!settings::current.salonEnabled) {
         if (refusedLucia!=~Cell(0) || refusedJason!=~Cell(0)) {
             refusedLucia=refusedJason=~Cell(0);
-            trace("salon disabled");
         }
         return;
     }

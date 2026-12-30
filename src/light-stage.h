@@ -31,7 +31,6 @@ inline SRWLOCK lock = SRWLOCK_INIT;
 inline Pose current;
 inline std::atomic<bool> enabled{};
 inline std::atomic<Cell> lastCycle{};
-inline std::atomic<U> cycles{}, submissions{}, rejected{};
 inline bool installed{};
 inline std::atomic<U> drawing{};
 inline U consecutiveRejects{};
@@ -79,19 +78,16 @@ inline void beginLights() {
     ReleaseSRWLockShared(&lock);
     if (!ready) return;
 
-    ++cycles;
     const U before = *count;
     const U needed = U(PROFILES[pose.level].count);
     if (before <= 384u - needed) {
         illuminate(pose);
         if (*count >= before + needed) {
-            ++submissions;
             consecutiveRejects = 0;
         } else {
-            ++rejected;
             if (++consecutiveRejects >= 3) enabled = false;
         }
-    } else ++rejected;
+    }
     --drawing;
 }
 

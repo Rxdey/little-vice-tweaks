@@ -14,14 +14,6 @@ struct TradeSnapshot {
         return view.slots[32] && view.slots[13] && view.slots[28] &&
             fields[7]==view.slots[32] && fields[8]==view.slots[13] && fields[14]==view.slots[28];
     }
-
-    void report(Cell object,const ControllerView& view,U epoch) const {
-        trace("trade candidate epoch=%u obj=%llX scene=%llX model=%llX manager=%llX refs=%d config=%016llX %016llX configMatch=%d bit02=%d",
-            epoch,object,fields[7],fields[8],fields[14],int(belongs(view)),fields[1],fields[2],
-            int(fields[1]==view.slots[45] && fields[2]==view.slots[46]),int((fields[2]&2)!=0));
-        trace("trade links obj=%llX service=%llX callback=%llX payment=%llX paymentType=%X flags=%08X exit=%llX",
-            object,fields[6],fields[3],fields[10],selectionType(fields[10]),U(fields[20]>>32),fields[23]);
-    }
 };
 
 struct TradeProbe {
@@ -37,17 +29,12 @@ struct TradeProbe {
             const Cell object=context.trades[i];
             TradeSnapshot sample{};
             if (!sample.read(object)) {
-                trace("trade stale obj=%llX",object);
                 continue;
             }
-            sample.report(object,view,epoch);
             if (!sample.belongs(view)) continue;
             unique=object;
             ++matches;
         }
-        trace("trade scan epoch=%u self=%llX scene=%llX model=%llX manager=%llX config=%016llX %016llX candidates=%u matches=%u errors=%u",
-            epoch,context.controller,view.slots[32],view.slots[13],view.slots[28],view.slots[45],
-            view.slots[46],context.tradeCount,matches,context.errors);
         candidate=matches==1 && !context.errors && !context.tradeOverflow ? unique : 0;
         since=now;
     }
@@ -67,7 +54,6 @@ struct TradeProbe {
         confirmed=true;
         completed|=1;
         context.running=context.again=false;
-        trace("trade direct epoch=%u page=%llX object=%llX",epoch,page,object);
         return true;
     }
 
@@ -121,10 +107,6 @@ struct TradeProbe {
         }
         confirmed=true;
         completed|=home ? 1u : 2u;
-        trace("trade confirmed epoch=%u side=%s obj=%llX catalog=%08X node=%08X config=%016llX %016llX bit02=%d",
-            epoch,home?"home":"store",candidate,state.catalog,state.key,sample.fields[1],sample.fields[2],
-            int((sample.fields[2]&2)!=0));
-
     }
 };
 inline TradeProbe trade{};

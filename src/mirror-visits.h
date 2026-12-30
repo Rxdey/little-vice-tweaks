@@ -44,7 +44,6 @@ struct VisitBook {
             return false;
         }
         order[index]=++last;
-        trace("visit saved label=%08X order=%u",STORES[index].label,last);
         return true;
     }
 
@@ -119,25 +118,13 @@ struct VisitSignals {
         return take(now);
     }
 };
-inline VisitSignals signals{},visitSummary{};
+inline VisitSignals signals{};
 inline SRWLOCK visitLock=SRWLOCK_INIT;
-inline std::atomic<bool> tracking{},summaryReady{};
+inline std::atomic<bool> tracking{};
 inline std::atomic<U> pendingVisit{SHOP_COUNT};
 
-// 原生监听来自不同线程。只在主线程输出诊断、写文件。
+// 原生监听来自不同线程，交给脚本线程写入访问记录。
 inline void queueVisit(U index) {
     if (index<SHOP_COUNT) pendingVisit=index;
-}
-inline void reportVisit() {
-    if (!summaryReady.load()) return;
-    AcquireSRWLockExclusive(&visitLock);
-    const auto state=visitSummary;
-    summaryReady=false;
-    ReleaseSRWLockExclusive(&visitLock);
-    const char* reason=state.consumed ? "matched" : state.mirrorSession ? "mirror" :
-        !state.listAt ? "no list" : state.mixed ? "mixed" :
-        state.candidate>=SHOP_COUNT ? "no matching inventory" : "catalog or timing";
-    trace("visit end reason=%s catalog=%08X source=%08X inventory=%08X route=%08X stockAt=%llu bind=%llu list=%llu",
-        reason,state.catalog,state.source,state.inventory,state.route,state.stockAt,state.boundAt,state.listAt);
 }
 }

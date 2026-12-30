@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cwctype>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -10,6 +11,7 @@ constexpr unsigned CTRL = 0x100, SHIFT = 0x200, ALT = 0x400;
 constexpr int MIN_RIGHT = 90, MAX_RIGHT = 700, MIN_BOTTOM = 26, MAX_BOTTOM = 500;
 
 constexpr int MAX_LIGHT_LEVEL = 10;
+constexpr int MIN_CASE_INTERVAL = 50, MAX_CASE_INTERVAL = 1000, CASE_INTERVAL_STEP = 50;
 struct Options {
     bool english = true;
     int lightLevel = 0;
@@ -18,6 +20,9 @@ struct Options {
     bool visitedOnly = false;
     bool salonEnabled = true;
     bool tagEnabled = true;
+    bool caseLinkEnabled = true;
+    int caseInterval = 100;
+    int jewelryMode = 0; // 0 原版，1 单柜，2 同店填包
     unsigned menu = CTRL | '8', finish = CTRL | '0';
     char key[2] = "E";
     bool useY = false;
@@ -74,15 +79,16 @@ inline unsigned parse(std::wstring_view text) {
 inline bool save(const Options& o) {
     if (!file[0]) return false;
     const std::wstring temp = std::wstring(file) + L".tmp";
-    char data[768]{};
+    char data[1024]{};
     const int n = std::snprintf(data, sizeof data,
         "[General]\r\nMenu=%s\r\nLanguage=%s\r\n\r\n[Meditation]\r\nEnabled=%d\r\nQuickFinish=%s\r\n"
         "HoldKey=%s\r\nPad=%s\r\nRight=%d\r\nBottom=%d\r\n\r\n[Headlights]\r\nLevel=%d\r\n"
         "\r\n[RydeMe]\r\nEnabled=%d\r\n\r\n[Salon]\r\nEnabled=%d\r\nVisitedOnly=%d\r\n"
-        "\r\n[TagLink]\r\nEnabled=%d\r\n",
+        "\r\n[TagLink]\r\nEnabled=%d\r\n\r\n[CaseLink]\r\nEnabled=%d\r\nInterval=%d\r\n"
+        "\r\n[Jewelry]\r\nMode=%d\r\n",
         label(o.menu).c_str(), o.english ? "en" : "zh", int(o.enabled), label(o.finish).c_str(), o.key,
         o.useY ? "Y" : "X", o.right, o.bottom, o.lightLevel, int(o.rideEnabled), int(o.salonEnabled),
-        int(o.visitedOnly), int(o.tagEnabled));
+        int(o.visitedOnly), int(o.tagEnabled), int(o.caseLinkEnabled), o.caseInterval, o.jewelryMode);
     if (n <= 0 || n >= int(sizeof data)) return false;
     HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return false;
@@ -141,6 +147,12 @@ inline bool loadFrom(const std::wstring& parent) {
     current.salonEnabled = GetPrivateProfileIntW(L"Salon", L"Enabled", 1, file) != 0;
     current.visitedOnly = GetPrivateProfileIntW(L"Salon", L"VisitedOnly", 0, file) == 1;
     current.tagEnabled = GetPrivateProfileIntW(L"TagLink", L"Enabled", 1, file) != 0;
+    current.caseLinkEnabled = GetPrivateProfileIntW(L"CaseLink", L"Enabled", 1, file) != 0;
+    current.caseInterval = std::clamp(int(GetPrivateProfileIntW(L"CaseLink", L"Interval", 100, file)),
+        MIN_CASE_INTERVAL, MAX_CASE_INTERVAL);
+    const auto pickup = GetPrivateProfileIntW(L"Jewelry", L"Mode", 0, file);
+    current.jewelryMode = pickup <= 2 ? int(pickup) : 0;
+    if (pickup > 2) logLine("[Jewelry] Invalid mode, disabled");
     const auto level = GetPrivateProfileIntW(L"Headlights", L"Level", 0, file);
     current.lightLevel = level <= MAX_LIGHT_LEVEL ? int(level) : 0;
     if (level > MAX_LIGHT_LEVEL) logLine("[Headlights] Invalid Level, disabled");

@@ -66,7 +66,6 @@ void request(HWND game, Cell pin) {
     }
     Sleep(90);
     if (!escape(true)) trace(now,"Esc up failed error=%lu",GetLastError());
-    trace(now,"map ride requested");
 }
 
 // 暂停时脚本线程停帧。每次打开地图只读一次 GET_ACTUAL_SCREEN_RESOLUTION 的宽高字段。
@@ -96,7 +95,6 @@ void runPrompt() {
     rideInput::MapHold hold{};
     POINT last{};
     GetCursorPos(&last);
-    Cell previous = ~Cell{};
     while (mapOpen(GetTickCount64()) && game==GetForegroundWindow() && !pending) {
         const Cell now = GetTickCount64();
         const auto pad = pads.poll(now);
@@ -111,10 +109,6 @@ void runPrompt() {
             meditation::down(VK_CONTROL) || meditation::down(VK_SHIFT) || meditation::down(VK_LBUTTON) ||
             meditation::down(VK_RBUTTON);
         const Cell pin = waypoint();
-        if (previous != pin) {
-            trace(now,"map visible waypoint=%d blocked=%d output=%ldx%ld",pin!=0,int(blocked.load()),output.cx,output.cy);
-            previous = pin;
-        }
         const auto source = key ? Device::Keyboard : device.load();
         const bool available = pin && !blocked;
         const bool done = hold.update(now,pin,source,key,pad.pressed,cancel || !available);

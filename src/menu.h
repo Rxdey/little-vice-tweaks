@@ -3,12 +3,12 @@
 #include "menu-input.h"
 
 namespace menu {
-enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, Tag, TagEnabled, General, MenuKey, Language, Reset, Count };
+enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, Tag, TagEnabled, CaseLink, CaseLinkEnabled, CaseInterval, Jewelry, JewelryMode, General, MenuKey, Language, Reset, Count };
 inline Row row = Meditation;
 inline bool expanded[Count]{};
 constexpr Row group(Row item) {
     return item < Lighting ? Meditation : item < Ride ? Lighting : item < Salon ? Ride :
-        item < Tag ? Salon : item < General ? Tag : General;
+        item < Tag ? Salon : item < CaseLink ? Tag : item < Jewelry ? CaseLink : item < General ? Jewelry : General;
 }
 inline bool visible(Row item) { return group(item) == item || expanded[group(item)]; }
 inline void move(int direction) {
@@ -31,6 +31,11 @@ constexpr ui::Label NAMES[]{
     {"沙龙解锁方式", "Salon access"},
     {"据点联动标记", "Group tagging"},
     {"启用据点联动标记", "Enable group tagging"},
+    {"展柜联动（实验）", "Case linking (Experimental)"},
+    {"启用展柜联动", "Enable case linking"},
+    {"击碎间隔", "Break interval"},
+    {"珠宝拾取（实验）", "Jewelry pickup (Experimental)"},
+    {"拾取模式", "Pickup mode"},
     {"通用设置", "General"},
     {"菜单快捷键", "Menu shortcut"},
     {"语言 / Language", "Language / 语言"},
@@ -49,6 +54,11 @@ constexpr ui::Label HELP[]{
     {"访问模式下，到店打开服务菜单即可解锁。", "Visit a salon and open its menu to unlock it."},
     GROUP_HELP,
     {"开启后，用望远镜标记据点敌人会联动标记或取消同据点敌人。", "Tag or untag an outpost enemy to tag or untag the whole outpost."},
+    {"未检测到的展柜实体可能被遗漏，可手动击碎。", "Undetected cases may be skipped. Smash them manually."},
+    {"关闭后，击碎展柜只会影响该展柜本身。", "Turn off to break only the case you smash."},
+    {"左右调整联动时相邻两个展柜的击碎间隔，范围 50–1000 毫秒。", "Use left or right to set the delay between linked cases, 50–1000 ms."},
+    {"展开设置珠宝拾取模式。", "Choose a jewelry pickup mode."},
+    {"左右切换原版、单柜或同店已碎展柜填包。", "Choose vanilla, one case or fill a bag in this shop."},
     GROUP_HELP,
     {"按回车录入打开或关闭本菜单的组合键。", "Press Enter to change the menu shortcut."},
     {"左右切换语言，立即生效。", "Use left or right to switch languages instantly."},
@@ -70,6 +80,12 @@ inline std::string value(Row item) {
     case SalonMode: return o.visitedOnly ? ui::text("访问后解锁", "Visited only") : ui::text("全部解锁", "All salons");
     case Tag:
     case TagEnabled: return o.tagEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case CaseLink:
+    case CaseLinkEnabled: return o.caseLinkEnabled ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case CaseInterval: return std::to_string(o.caseInterval) + " ms";
+    case Jewelry:
+    case JewelryMode: return o.jewelryMode==2 ? ui::text("填满背包拾取","Fill bag") :
+        o.jewelryMode==1 ? ui::text("展柜合并拾取","One case") : ui::text("关闭","Off");
     case Language: return o.english ? "English" : "简体中文";
     case General:
     case MenuKey: return settings::label(o.menu);
@@ -105,6 +121,10 @@ inline void change(int direction) {
     case SalonList: next.salonEnabled = !next.salonEnabled; break;
     case SalonMode: next.visitedOnly = !next.visitedOnly; break;
     case TagEnabled: next.tagEnabled = !next.tagEnabled; break;
+    case CaseLinkEnabled: next.caseLinkEnabled = !next.caseLinkEnabled; break;
+    case CaseInterval: next.caseInterval = std::clamp(next.caseInterval + direction * settings::CASE_INTERVAL_STEP,
+        settings::MIN_CASE_INTERVAL, settings::MAX_CASE_INTERVAL); break;
+    case JewelryMode: next.jewelryMode = (next.jewelryMode + direction + 3) % 3; break;
     case Language: next.english = !next.english; break;
     case Reset: mode = Mode::Confirm; return;
     default: mode = Mode::Capture; return;
@@ -136,7 +156,7 @@ inline bool handle(unsigned combo) {
     usingPad = pad;
     swallowFrame = true;
     message = nullptr;
-    if (open && key == VK_ESCAPE) {
+    if (open && (key == VK_ESCAPE || key == VK_BACK)) {
         if (mode == Mode::Browse) open = false;
         mode = Mode::Browse;
     } else if (open && mode == Mode::Capture) {
@@ -154,7 +174,7 @@ inline bool handle(unsigned combo) {
     } else if (pad && key == VK_RETURN && row == MenuKey) {
         message = ui::text("修改键盘快捷键请使用键盘。", "Use the keyboard to change shortcuts.");
     } else if (key == VK_RETURN || ((key == VK_LEFT || key == VK_RIGHT) &&
-               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == TagEnabled || row == Language))) {
+               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == TagEnabled || row == CaseLinkEnabled || row == CaseInterval || row == JewelryMode || row == Language))) {
         change(key == VK_LEFT ? -1 : 1);
     }
     return true;
@@ -167,7 +187,8 @@ inline void draw(const RECT& bounds) {
     int rows = 0;
     for (int i = 0; i < Count; ++i) rows += visible(Row(i));
     // 展开多个分组时向上移动面板，保留底部操作提示。
-    const float height = .178f + .046f * rows;
+    const float spacing = std::min(.046f,.798f / rows);
+    const float height = .178f + spacing * rows;
     const float top = std::min(.135f, (1.f-height)/2);
     drawRect(x,top,width,height,0x14111EF5);
     drawRect(x,top,width,.004f,PINK);
@@ -178,13 +199,13 @@ inline void draw(const RECT& bounds) {
         if (!visible(Row(i))) continue;
         const bool header = group(Row(i)) == Row(i);
         const bool selected = int(row) == i;
-        if (selected) drawRect(x+pad*.45f,y,width-pad*.9f,.043f,WHITE);
+        if (selected) drawRect(x+pad*.45f,y,width-pad*.9f,spacing-.003f,WHITE);
         const std::string name = std::string(header ? (expanded[i] ? "−  " : "+  ") : "    ") + NAMES[i].get();
         drawText(name.c_str(),x+pad,y+.007f,.020f,selected ? INK : header ? PINK : WHITE,0);
         const auto text = selected && mode == Mode::Capture ? ui::text("等待按键", "Press a key") :
             selected && mode == Mode::Confirm ? ui::text("再次回车确认", "Confirm again") : value(Row(i));
         drawText(text.c_str(),x+width-pad,y+.007f,.020f,selected ? INK : GRAY,2);
-        y += .046f;
+        y += spacing;
     }
     const char* help = mode == Mode::Capture ?
         ui::text("按 Ctrl、Shift 或 Alt 加主键，Esc 取消。", "Use Ctrl, Shift or Alt with a key. Esc cancels.") :
@@ -192,7 +213,7 @@ inline void draw(const RECT& bounds) {
     drawText(message ? message : help,x+pad,y+.012f,.016f,message ? PINK : GRAY,0);
     drawRect(x+pad,y+.054f,width-2*pad,.001f,0xFFFFFF38);
     const char* footer = usingPad ? ui::text("方向键  选择 / 调整    A / ×  确认    B / ○  返回", "D-pad  Navigate / Adjust    A / ×  Select    B / ○  Back") :
-        ui::text("↑ ↓  选择     ← →  调整     回车  确认     Esc  返回", "↑ ↓  Select    ← →  Adjust    Enter  Confirm    Esc  Back");
+        ui::text("↑ ↓ 选择   ← → 调整   回车 确认   Esc / 退格 返回", "↑ ↓ Select   ← → Adjust   Enter Confirm   Esc / Backspace Back");
     drawText(footer,x+pad,y+.070f,.016f,WHITE,0);
 }
 }

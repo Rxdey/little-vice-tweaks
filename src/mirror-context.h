@@ -44,7 +44,7 @@ struct Context {
     void request() {
         if (failed || rounds>=MAX_ROUNDS) return;
         if (running) { again=true; return; }
-        // 仅在采样中发生目录或绑定事件后分帧读取两个脚本堆，范围同 instance-search.h。
+        // 目录和绑定事件触发分帧查找，范围同 instance-search.h。
         const Cell image=Cell(getGameBase());
         ranges[0]={0,2*1024*1024};
         ranges[1]={0,16*1024*1024};
@@ -66,7 +66,7 @@ struct Context {
         reverse=again=controllerPass=false;
         space=found=owners=errors=controllers=0;
         cursor=0;
-        trace("context round=%u",++rounds);
+        ++rounds;
     }
 
     // 08d17348:85f28c 保存 arg1/2/5/4/3。flags 可能已经被构造函数修改。
@@ -75,12 +75,6 @@ struct Context {
         MenuFields m{};
         if (found>=std::size(menus) || !shopType(object,type) ||
             !meditation::copyField(object+8,m) || !catalogKey(m.catalog)) return;
-        if (type==0x1451) {
-            trace("catalog-model obj=%llX catalog=%08X arg2=%llX",object,m.catalog,m.service);
-            return;
-        }
-        trace("menu-candidate obj=%llX type=%X service=%llX catalog=%08X field0C=%08X flags=%08X callback=%llX",
-            object,type,m.service,m.catalog,m.store,m.flags,m.callback);
         if (type==0xD79) menus[found++]=object;
     }
 
@@ -94,19 +88,12 @@ struct Context {
             !meditation::copyField(object+8,data) || data[0xE0/8]!=menu ||
             !meditation::copyField(object+8+0xE0,child) || child!=menu) return;
         ++owners;
-        // 比较构造时传入的字段与当前子对象，保留不吻合的样本用于判断对象是否已切换。
+        // 对照构造参数，排除已经切换的对象。
         const bool consistent=current.service==data[0x180/8] && current.callback==data[0xA8/8] &&
             current.store==U(data[0x168/8]);
         matched|=consistent;
         if (consistent && type==0x2B93 && data[32] &&
             (current.catalog==LUCIA || current.catalog==HOME_ALT || current.catalog==SALON || current.catalog==BARBER)) controller=object;
-        trace("owner-check menu=%llX catalog=%08X consistent=%d",menu,current.catalog,int(consistent));
-        trace("owner obj=%llX type=%X menu=%llX arg1=%llX arg3=%llX arg6=%llX field168=%08X",
-            object,type,menu,data[0x180/8],data[0xA8/8],data[0xB0/8],U(data[0x168/8]));
-        for (U i=0x110/8;i<0x170/8;i+=4)
-            trace("owner=%llX +%03X %016llX %016llX %016llX %016llX",
-                object,i*8,data[i],data[i+1],data[i+2],data[i+3]);
-        trace("owner=%llX +170 %016llX",object,data[0x170/8]);
     }
 
     void chunk() {
@@ -144,13 +131,6 @@ struct Context {
                 }
                 ++controllers;
                 controller=obj;
-                trace("controller obj=%llX type=%X record=%llX menu=%llX service=%llX config=%016llX %016llX",
-                    obj,type,header,data[0xE0/8],data[0x180/8],data[0x168/8],data[0x170/8]);
-                for (U j=0;j<std::size(typeData);j+=4) {
-                    const U remain=U(std::size(typeData))-j;
-                    trace("type-record +%02X %016llX %016llX %016llX %016llX",
-                        j*8,typeData[j],remain>1?typeData[j+1]:0,remain>2?typeData[j+2]:0,remain>3?typeData[j+3]:0);
-                }
             }
             return;
         }
@@ -188,7 +168,6 @@ struct Context {
         space=0;
         if (controllerPass) {
             searched=true;
-            trace("controller search done count=%u readErrors=%u",controllers,errors);
             running=false;
             if (again) request();
             return;
@@ -197,10 +176,8 @@ struct Context {
         if (initial) {
             initial=false;
             controllerPass=true;
-            trace("controller search started");
             return;
         }
-        trace("context done menus=%u owners=%u readErrors=%u",found,owners,errors);
         running=false;
         if (again) request();
     }

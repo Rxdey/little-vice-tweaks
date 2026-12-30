@@ -2,7 +2,6 @@
 
 namespace mirror {
 constexpr U SALON_MODULE=0x08D17348;
-inline std::atomic<U> launchKey{};
 inline Cell invokedAt{};
 
 inline bool salonHost() {

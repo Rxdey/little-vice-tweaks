@@ -4,7 +4,6 @@
 #include <cmath>
 #include "language.h"
 #include "light-stage.h"
-#include "light-timing.h"
 
 namespace headlights {
 // 来源 ViceHook 0.20 SDK / ScriptHook VI NativeDB，实体与向量均占两个槽。
@@ -105,37 +104,18 @@ inline State render(const settings::Options& o) {
     lightStage::Pose pose{};
     if (!readPose(car, o.lightLevel, pose)) return State::Invalid;
     const bool viaStage = lightStage::publish(pose);
-    static bool lastPath{};
-    if (lastPath != viaStage) {
-        logLine(viaStage ? "[Headlights] Drawing in light stage" : "[Headlights] Drawing in script");
-        lastPath = viaStage;
-    }
     if (!viaStage) {
         // 未检测到有效的灯光更新入口时，保留原有脚本绘制路径。
         const auto profile = PROFILES[o.lightLevel];
         for (int i = 0; i < profile.count; ++i)
             drawSource(std::bit_cast<Pair>(pose.position(ZONES[i])), ZONES[i].radius, powerAt(profile, i));
     }
-    lightTiming::sample(car[0], car[1], hour, o.lightLevel);
     return State::Active;
 }
 
 inline void step() {
-    static unsigned previousMask{};
-    static int previousLevel{};
-    if (previousLevel != settings::current.lightLevel) lightTiming::batch = {};
     const auto next = render(settings::current);
-    if (next != State::Active) {
-        if (state == State::Active) lightStage::clear();
-        lightTiming::batch = {};
-    }
-    if (next == state && previousMask == beamMask && previousLevel == settings::current.lightLevel) return;
-    previousMask = beamMask;
-    previousLevel = settings::current.lightLevel;
+    if (next != State::Active && state == State::Active) lightStage::clear();
     state = next;
-    char line[256]{};
-    std::snprintf(line, sizeof line, "[Headlights] level=%d beams=%u %s", previousLevel,
-        beamMask, state == State::Off ? "Off" : status());
-    logLine(line);
 }
 }

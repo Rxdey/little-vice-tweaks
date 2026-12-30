@@ -1,8 +1,11 @@
-param([switch]$Package, [switch]$Test)
+param([switch]$Package, [switch]$Test, [switch]$Dev)
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
-$version = '1.2.1'
-$dest = Join-Path $repo 'build'
+$version = '1.3.2'
+# 调试产物与正式版分目录生成，禁止打包调试版本。
+if ($Dev -and $Package) { throw 'Development builds cannot be packaged.' }
+$dest = Join-Path $repo $(if ($Dev) { 'build/dev' } else { 'build' })
+$defines = if ($Dev) { '/DLVT_DEV=1' } else { '/ULVT_DEV' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -18,13 +21,17 @@ Push-Location $dest
 try {
     & lib.exe /nologo /machine:x64 "/def:$repo/src/vicehook.def" /out:vicehook.lib
     if ($LASTEXITCODE) { throw 'Import library failed' }
-    & cl.exe /nologo /std:c++20 /utf-8 /W4 /WX /O2 /MT /EHsc /DNOMINMAX /LD "/I$repo/src" "$repo/src/main.cpp" vicehook.lib user32.lib /link /out:LittleViceTweaks.asi
+    & cl.exe /nologo /std:c++20 /utf-8 /W4 /WX /O2 /MT /EHsc /DNOMINMAX $defines /LD "/I$repo/src" "$repo/src/main.cpp" "$repo/src/menu-window.cpp" vicehook.lib user32.lib comctl32.lib psapi.lib /link /out:LittleViceTweaks.asi
     if ($LASTEXITCODE) { throw 'Plugin build failed' }
     & dumpbin.exe /imports LittleViceTweaks.asi | Select-String 'ViceHook|nativeWatch|keyboardHandler|nativeCall|getPad|drawLine|drawPoly'
     if ($LASTEXITCODE) { throw 'Import check failed' }
     if ($Test) {
-        foreach ($testName in 'settings-test','runtime-test') {
-            & cl.exe /nologo /std:c++20 /utf-8 /W4 /WX /O2 /MT /EHsc /DNOMINMAX "/I$repo/src" "$repo/tests/$testName.cpp" /link "/out:$testName.exe"
+        & cl.exe /nologo /std:c++20 /utf-8 /W4 /WX /O2 /MT /EHsc /DNOMINMAX "/I$repo/src" "$repo/tests/menu-window-test.cpp" menu-window.obj user32.lib comctl32.lib psapi.lib /link /out:menu-window-test.exe
+        if ($LASTEXITCODE) { throw 'Menu window test build failed' }
+        & ./menu-window-test.exe
+        if ($LASTEXITCODE) { throw 'Menu window test failed' }
+        foreach ($testName in 'settings-test','runtime-test','case-link-test','loot-probe-test') {
+            & cl.exe /nologo /std:c++20 /utf-8 /W4 /WX /O2 /MT /EHsc /DNOMINMAX $defines "/I$repo/src" "$repo/tests/$testName.cpp" /link "/out:$testName.exe"
             if ($LASTEXITCODE) { throw "$testName build failed" }
             & "./$testName.exe"
             if ($LASTEXITCODE) { throw "$testName failed" }

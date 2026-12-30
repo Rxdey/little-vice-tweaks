@@ -13,7 +13,6 @@ struct LiveSalon {
     Cell deadline{},next{};
 
     Trial* queryOwner{};
-    Cell homeStarted{},storeStarted{};
     bool usedCompact{};
 
     bool releaseHomeTree() {
@@ -32,8 +31,7 @@ struct LiveSalon {
     Trial* activeTrial() const { return target.home==LUCIA ? trial : jasonTrial; }
     U expectedRows() const { return activeTrial() ? activeTrial()->home.children.count : 0; }
 
-    bool startHome(Cell now,const MenuFields& menu) {
-        homeStarted=now;
+    bool startHome(const MenuFields& menu) {
         usedCompact=false;
         if (auto* owner=activeTrial(); owner && owner->compact.ready) {
             if (!owner->exchangeRoot(Cell(&owner->home),Cell(&owner->compact.root))) {
@@ -43,7 +41,6 @@ struct LiveSalon {
             queryOwner=owner;
             usedCompact=true;
         }
-        trace("home query compact=%d reduced=%u",int(usedCompact),queryOwner?queryOwner->compact.repeats:0u);
         if (!query.start(binding.manager,menu)) return false;
         phase=LivePhase::Restoring;
         return true;
@@ -58,7 +55,6 @@ struct LiveSalon {
             trace("home row count unavailable model=%llX",binding.model);
             return 0;
         }
-        trace("home rows=%u expected=%u compact=%d",length,expectedRows(),int(usedCompact));
         return length;
     }
 
@@ -86,7 +82,7 @@ struct LiveSalon {
         // 主页只有一个分类，第二个位置参数为 0，与原生返回回调顺序一致。
         const Cell focus[]{binding.page,row,0};
         const BOOL ok=runtime::callScript(SALON_MODULE,PAGE_FOCUS,focus,3,&ignored,0);
-        trace("home focus store=%08X row=%u pageOk=%d",entryKey(target.index),row,int(ok));
+        if (!ok) trace("home focus failed row=%u",row);
     }
 
     // 只复用完整的普通分类页。带动态分类、行数异常或无法读取时照常重建。
@@ -129,8 +125,6 @@ struct LiveSalon {
             return false;
         }
         if (!home && canKeepCategories(state)) {
-            trace("store keep categories key=%08X rows=%u generation=%u",state.key,
-                U(activeTrial()->entries[target.index].children.count),menu.padding);
             return true;
         }
         const Cell args[]{binding.model,1};
@@ -140,18 +134,15 @@ struct LiveSalon {
         const bool same=ok && epoch==shopEpoch && shopStarted && unboundEpoch!=epoch &&
             readSelectionModel(binding.model,after) && after.catalog==state.catalog &&
             after.node==state.node && after.key==state.key;
-        trace("live rebuild home=%d generation=%u ok=%d same=%d key=%08X index=%u/%u -> %u/%u",
-            int(home),menu.padding,int(ok),int(same),after.key,state.indexA,state.indexB,
-            after.indexA,after.indexB);
         return same;
     }
 
     void reset(const char* reason,bool failed=false) {
-        trace("live end phase=%u epoch=%u reason=%s",U(phase),epoch,reason);
         if (!releaseHomeTree()) failed=true;
         usedCompact=false;
         if (binding.applied && !binding.restore()) failed=true;
         if (failed) {
+            trace("live end phase=%u epoch=%u reason=%s",U(phase),epoch,reason);
             failedEpoch=epoch;
             showNotification(ui::text("切换未完成，请退出镜子","Switch incomplete. Exit mirror"));
         }
@@ -185,9 +176,6 @@ struct LiveSalon {
         if (!binding.prepare(context.controller,trade.candidate,view,target) ||
             !readSelectionModel(binding.model,state) || state.key!=entryKey(target.index) || state.catalog!=target.home ||
             epoch!=shopEpoch || !shopStarted || !binding.apply()) return reset("entry changed",true);
-        trace("live enter epoch=%u scene=%llX model=%llX manager=%llX trade=%llX",epoch,
-            binding.scene,binding.model,binding.manager,binding.transaction);
-        storeStarted=now;
         watchedStock=target.inventory();
         checks=storeChecks.load();
         hits=storeHits.load();
@@ -220,7 +208,6 @@ struct LiveSalon {
         // 模型始终保留家庭目录，按当前节点识别返回。
         const bool returning=!home && state.nodeType==0x2E1C && state.key==target.root() && !state.extra;
         if (returning) {
-            trace("live root epoch=%u catalog=%08X phase=%u",epoch,state.catalog,U(phase));
             if (!blocked) runtime::blockGameInput(3);
             if (phase==LivePhase::Loading && !query.done(menu)) {
                 if (now>=deadline) reset("return during query timeout",true);
@@ -236,7 +223,7 @@ struct LiveSalon {
         if (!blocked) runtime::blockGameInput(3);
         if (phase==LivePhase::Returning) {
             if (blocked || !LiveQuery::ready(menu) || !salonHost()) return;
-            if (state.key!=target.root() || state.extra || !startHome(now,menu))
+            if (state.key!=target.root() || state.extra || !startHome(menu))
                 return reset("home query failed",true);
             return;
         }
@@ -244,16 +231,12 @@ struct LiveSalon {
         // 查询一完成即恢复完整目录，即使宿主暂停，也不能把精简目录带入页面重建。
         if (!releaseHomeTree()) return reset("home restore conflict",true);
         if (blocked || !salonHost()) return;
-        trace("live ready home=%d scene=%llX node=%08X generation=%u bit02=%d",
-            int(home),binding.scene,state.key,menu.padding,int((tx.fields[2]&2)!=0));
         if (!home) {
             const U tested=storeChecks.load()-checks,accepted=storeHits.load()-hits;
-            trace("live inventory store=%08X checks=%u allowed=%u elapsed=%llums",target.stock(),tested,accepted,now-storeStarted);
             if (!tested || !accepted) return reset("no verified stock",true);
         }
         if (!rebuild(home,state,menu)) return reset("menu rebuild failed",true);
         if (home) {
-            trace("home elapsed=%llums compact=%d",now-homeStarted,int(usedCompact));
             const U rows=homeRowCount();
             if (usedCompact && rows<expectedRows()) {
                 // 本次加载期间禁用精简路径，下一帧用完整目录重新查询，最多补救一次。

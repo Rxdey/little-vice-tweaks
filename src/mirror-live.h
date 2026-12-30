@@ -82,7 +82,7 @@ struct LiveBinding {
                 ok=false;
             }
         }
-        trace("live restore ok=%d scene=%llX",int(ok),scene);
+        if (!ok) trace("live restore failed");
         return ok;
     }
 
@@ -119,7 +119,6 @@ struct LiveQuery {
         const Cell args[]{manager,0};
         Cell result{};
         const BOOL ok=runtime::callScript(SALON_MODULE,0x85F4AE,args,2,&result,1);
-        trace("live query manager=%llX generation=%u ok=%d result=%llX",manager,generation,int(ok),result);
         if (ok && result) return true;
         MenuFields after{};
         if (selectionType(manager)!=0xD79 || !meditation::copyField(manager+8,after) ||

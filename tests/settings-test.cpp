@@ -8,9 +8,14 @@ using U = std::uint32_t;
 using Cell = std::uint64_t;
 void logLine(const char* s) { puts(s); }
 void drawText(const char*,float,float,float,U,int) {}
-void drawRect(float,float,float,float,U) {}
+U hudRects{};
+void drawRect(float,float,float,float,U) { ++hudRects; }
+U hudLines{}, hudPolys{}, hudColor{};
+void drawLine(float,float,float,float,float,U color) { ++hudLines; hudColor = color; }
+void drawPoly(const float*,int,U) { ++hudPolys; }
 Cell mockId{}, mockArgs[8]{}, mockResult[2]{};
 size_t blockedActions{};
+U blockedControls[48]{};
 int argcNative{}, lights{}, mockHour = 20;
 U mockMask = 1;
 float lastPower{}, lastDistance{};
@@ -20,7 +25,12 @@ BOOL nativeExists(Cell) { return TRUE; }
 void nativeInit(Cell n) { mockId = n; argcNative = 0; }
 void nativePush64(Cell n) { assert(argcNative < 8); mockArgs[argcNative++] = n; }
 void* getGameBase() { return nullptr; }
-BOOL memRead(const void*, void*, size_t) { return FALSE; }
+U eventOutput{};
+BOOL memRead(const void* address, void* dest, size_t length) {
+    if (address != &eventOutput || length != sizeof eventOutput) return FALSE;
+    *static_cast<U*>(dest) = eventOutput;
+    return TRUE;
+}
 namespace runtime {
 int installHook(HMODULE, void*, void*, void**, const void*, int) { return 0; }
 BOOL watchNative(Cell, void (*)(Cell, const Cell*, int, const Cell*)) { return TRUE; }
@@ -57,10 +67,9 @@ Cell* nativeCall() {
     if (mockId==0x9410969FAAADA3CB) mockResult[0]=123;
     if (mockId==0xA3D9B69F43D36D80) mockResult[0]=0x5B5EEFFE;
     if (mockId == menu::DISABLE_CONTROL_ACTION) {
-        assert(argcNative == 3 && mockArgs[0] == 0 && mockArgs[2] == 1);
-        assert(blockedActions < std::size(menu::RADIO_CONTROLS));
-        assert(mockArgs[1] == menu::RADIO_CONTROLS[blockedActions]);
-        ++blockedActions;
+        assert(argcNative == 3 && mockArgs[0] == 0 && mockArgs[2] == 0);
+        assert(blockedActions < std::size(blockedControls));
+        blockedControls[blockedActions++]=U(mockArgs[1]);
     }
     if (mockId == HOUR) mockResult[0] = mockHour;
     if (mockId == PLAYER || (mockId == SEAT && driving)) mockResult[1] = 123;
@@ -103,7 +112,7 @@ void testStage() {
     beginLights();
     assert(queued == 12);
     beginLights();
-    assert(queued == 12 && submissions == 2);
+    assert(queued == 12 && consecutiveRejects == 0);
     current.at -= 200;
     beginLights();
     assert(!queued);
@@ -113,7 +122,7 @@ void testStage() {
     assert(render(config) == State::Active);
     emit = [](const Vector*, int, int, int, float, float) {};
     for (int i = 0; i < 3; ++i) beginLights();
-    assert(!enabled && rejected == 3 && !drawing);
+    assert(!enabled && consecutiveRejects == 3 && !drawing);
     assert(render(config) == State::Active && lights == 12);
     lights = 0;
     shutdown();
@@ -185,7 +194,9 @@ template<class T> bool copyField(Cell address,T& value) {
     return true;
 }
 }
-void showNotification(const char*) {}
+std::string lastNotification;
+U notificationCount{};
+void showNotification(const char* text) { lastNotification = text; ++notificationCount; }
 BOOL nativeWatch(Cell,void (*)(Cell,const Cell*,int,const Cell*)) { return TRUE; }
 #include <map>
 std::map<U,std::string> testLabels;
@@ -201,8 +212,10 @@ int liveRebuilds{};
 int homeFocusCalls{};
 bool rejectRequest{};
 Cell expectedModel{},expectedCatalog{0xF5244559};
-void blockGameInput(std::uint32_t mask) { assert(mask==3); }
+bool testingMenuOwner{};
+void blockGameInput(std::uint32_t mask) { assert(mask==(testingMenuOwner ? 2u : 3u)); }
 namespace runtime {
+inline bool bridge{};
 bool hasModule(U id,U module) {
     return id==123 && module==0x08D17348;
 }
@@ -238,6 +251,44 @@ BOOL callScript(U module,U offset,const Cell* args,int n,Cell* ret,int results) 
 }
 } // namespace runtime
 #include "mirror-probe.h"
+#include "menu-protection.h"
+
+namespace menuInput {
+bool isTop{},attached{},keys[256]{};
+int pushes{},pops{};
+void updateMenuWindow(HWND window,MenuFilter filter) {
+    assert((window!=nullptr)==filter.active);
+    attached=filter.active;
+}
+void checkOwner() {
+    testingMenuOwner=true;
+    api.push=[](HMODULE,const char*,U mask){ assert(mask==2); ++pushes; return 7; };
+    api.top=[](int token)->BOOL { return token==7 && isTop; };
+    api.pop=[](int token)->BOOL { ++pops; return token==7; };
+    api.down=[](int key)->BOOL { return key==VK_CONTROL; };
+    api.blockKey=[](U key){ keys[key]=true; };
+    isTop=menu::open=true;
+    const auto window=reinterpret_cast<HWND>(Cell(1));
+    assert(claim(nullptr));
+    protect(window,0,100);
+    assert(attached && keys[VK_ESCAPE] && keys[VK_BACK] && keys[VK_UP] && !keys['W']);
+    isTop=false;
+    assert(!claim(nullptr) && !attached && !pops);
+    isTop=true;
+    menu::mode=menu::Mode::Capture;
+    assert(claim(nullptr) && pushes==1);
+    protect(window,0,200);
+    assert(attached && keys['W'] && !keys['8'] && !keys[VK_CONTROL]);
+    menu::open=false;
+    protect(window,0,300);
+    release();
+    assert(!attached && !owner && pops==1);
+    menu::dismiss();
+    testingMenuOwner=false;
+    api={};
+    puts("Menu input owner and key scope tests passed");
+}
+}
 
 namespace mirrortest {
 using namespace mirror;
@@ -858,19 +909,14 @@ void testSalonContext() {
     homeFocusCalls=liveRequests=liveRebuilds=0;
     runSession(HOME_ALT,JASON_CONFIG,false);
 
-    // --- 选择采样与跨模块列表 ---
+    // 选择模型与跨模块列表。
     MirrorRig sel;
     sel.bind(LUCIA,HOME_CONFIG,true);
-    active=true;
-    sessionWatches=true;
-    context={};
-    context.controller=Cell(sel.controller.object);
-    observeShop(BIND,SHOP,0,5000);
-    SelectionProbe probeMenu{};
-    probeMenu.sample(101);
-    assert(probeMenu.changes==1 && probeMenu.last.key==LABELS[0] && probeMenu.last.valid==29);
-    assert(probeMenu.last.indexA==2 && probeMenu.last.indexB==3 && probeMenu.last.cursor==0xFFFFFFFF);
-    assert(probeMenu.last.sizes[0]==5 && probeMenu.last.sizes[2]==7 && probeMenu.last.visibleGroups==5);
+    SelectionSnapshot selected{};
+    assert(readSelectionModel(Cell(sel.model.object),selected) && selected.key==LABELS[0]);
+    assert(selected.indexA==2 && selected.indexB==3 && selected.cursor==0xFFFFFFFF);
+    sampleGroups(selected);
+    assert(selected.sizes[0]==5 && selected.sizes[2]==7 && selected.visibleGroups==5);
     sel.list.object[0]=0;
     sel.list.at(8)=2;
     SelectionSnapshot groups{};
@@ -879,68 +925,31 @@ void testSalonContext() {
     assert(groups.visibleGroups==2);
     sel.list.init(0xAF58);
     sel.list.at(8)=5;
-    probeMenu.trigger(102);
-    probeMenu.sample(103);
-    assert(probeMenu.changes==1);
     sel.model.at(0x18)=1;
     sel.controller.at(0x68)=0;
-    probeMenu.sample(170);
-    assert(probeMenu.changes==2 && probeMenu.last.indexA==1);
+    assert(readSelectionModel(Cell(sel.model.object),selected) && selected.indexA==1);
     sel.child.object[0]=0;
     SelectionSnapshot crossModule{};
     assert(readSelectionModel(Cell(sel.model.object),crossModule) && crossModule.key==LABELS[0]);
     sel.child.at(0)=0x12345678;
     SelectionSnapshot unknown{};
     assert(readSelectionModel(Cell(sel.model.object),unknown) && !unknown.key && !(unknown.valid&8));
-    sel.model.object[0]=0;
-    probeMenu.sample(240);
-    assert(probeMenu.errors==1 && probeMenu.changes==2);
-    sel.controller.at(0x68)=Cell(sel.model.object);
-    sel.model.init(0x1451);
-
-    // --- 探测：事件记录、限流与日志落盘 ---
-    active=false;
     sessionWatches=false;
     context={};
     trade={};
-    selection={};
-    stop();
     context={};
     assert(catalogKey(HOME_ALT) && catalogKey(BARBER) && catalogKey(NAIL_SALON) && !catalogKey(0));
-    assert(!_wfopen_s(&captureFile,L"salon-capture-test.tmp",L"w+bD"));
     lastHomeQuery=0;
     watchedStock=0;
-    stockEvents=storeChecks=storeHits=0;
-    active=true;
+    storeChecks=storeHits=0;
     Cell args[]{HOME_ALT,0xABCDEF0011223344ULL,0x87654321};
     Cell result[]{0xAABBCCDDEEFF0011ULL,0x1122334455667788ULL};
     observe(ENTRIES,args,3,result);
     assert(lastHomeQuery.load()!=0);
-    args[1]=result[1]=0;
-    assert(queue[0].args[1]==0xABCDEF0011223344ULL && queue[0].args[2]==0x87654321);
-    assert(queue[0].retc==2 && queue[0].results[1]==0x1122334455667788ULL);
-    for (int i=0;i<160;++i) observe(ITEM_TAG,args,3,result);
     const Cell binding[]{SHOP,0x123456789ABCDEF0ULL};
     observe(BIND,binding,2,nullptr);
     assert(shopStarted.load()!=0);
-    assert(count==129 && suppressed==33 && queue[128].args[1]==binding[1]);
-    const U female=STORES[0].female;
-    const Cell stockArgs[]{200,SALON,female,HAIR,0};
-    observe(SOURCE_MEMBER,stockArgs,5,result);
-    observe(SOURCE_LIST,stockArgs,3,result);
-    observe(SOURCE_LIST,stockArgs,3,result);
-    assert(count==131 && stockEvents==2 && queue[129].args[2]==female);
-    stop();
-    drain();
-    assert(!std::fseek(captureFile,0,SEEK_SET));
-    char line[560]{};
-    bool saved=false;
-    while (std::fgets(line,sizeof line,captureFile))
-        if (std::strstr(line,"ABCDEF0011223344") && std::strstr(line,"1122334455667788")) saved=true;
-    assert(saved);
-    closeCapture();
     observeShop(UNBIND,SHOP,0,6000);
-    active=false;
 }
 
 void testRideHud() {
@@ -1054,22 +1063,24 @@ void testDataDirectory() {
     options.visitedOnly=true;
     options.salonEnabled=false;
     options.lightLevel=7;
+    options.caseLinkEnabled=false;
+    options.caseInterval=350;
     assert(settings::save(options) && settings::loadFrom(parent));
     assert(settings::current.visitedOnly && !settings::current.salonEnabled && settings::current.lightLevel==7);
+    assert(!settings::current.caseLinkEnabled && settings::current.caseInterval==350);
+    // 击碎间隔超过范围时收回 50–1000 毫秒。
+    assert(WritePrivateProfileStringW(L"CaseLink",L"Interval",L"5000",settings::file));
+    assert(settings::loadFrom(parent) && settings::current.caseInterval==settings::MAX_CASE_INTERVAL);
+    assert(WritePrivateProfileStringW(L"CaseLink",L"Interval",L"30",settings::file));
+    assert(settings::loadFrom(parent) && settings::current.caseInterval==settings::MIN_CASE_INTERVAL);
+    assert(settings::save(settings::current) && settings::loadFrom(parent));
+    assert(settings::current.caseInterval==settings::MIN_CASE_INTERVAL);
     mirror::VisitBook book{};
     book.load();
     assert(book.path==root+L"\\salon.ini" && book.remember(2));
     mirror::VisitBook again{};
     again.load();
     assert(again.order[2]==1);
-    mirror::openCapture();
-    assert(mirror::captureFile);
-    mirror::closeCapture();
-    const auto logs=root+L"\\logs";
-    WIN32_FIND_DATAW found{};
-    const auto search=FindFirstFileW((logs+L"\\LittleViceTweaks-salon-*.log").c_str(),&found);
-    assert(search!=INVALID_HANDLE_VALUE && FindClose(search));
-    assert(DeleteFileW((logs+L"\\"+found.cFileName).c_str()) && RemoveDirectoryW(logs.c_str()));
     assert(DeleteFileW(book.path) && DeleteFileW(settings::file));
     assert(RemoveDirectoryW(root.c_str()) && RemoveDirectoryW(parent));
     settings::current={};
@@ -1118,11 +1129,9 @@ void checkRoster() {
         }
         return mockResult;
     };
-    std::string log;
-    scan(100, {Entity{42,1}, Entity{42,2}, Entity{}}, log, tagState::roster);
-    assert(log.find("skip=ambiguous") != std::string::npos && !destroyed);
-    scan(200, {Entity{}, Entity{42,1}, Entity{}}, log, tagState::roster);
-    assert(log.find("anchorSeen=1 additional=1 excluded=1 invalid=0 duplicates=1") != std::string::npos);
+    scan({Entity{42,1}, Entity{42,2}, Entity{}}, tagState::roster);
+    assert(!tagState::roster.count && !destroyed);
+    scan({Entity{}, Entity{42,1}, Entity{}}, tagState::roster);
     assert(destroyed == 1);
     assert(tagState::roster.count == 1 && tagState::roster.others[0] == (Entity{42,2}));
     static bool marked{};
@@ -1135,20 +1144,11 @@ void checkRoster() {
     };
     tagState::ready = true;
     const Entity a{42,1}, b{42,2};
-    tagState::sample(900, a, false, false, false, log);
-    marked = true;
-    tagState::sample(1000, a, true, false, false, log);
-    tagState::sample(1250, b, false, true, false, log);
-    tagState::sample(2000, b, false, false, true, log);
-    assert(log.find("trigger=1000 change=0->1") != std::string::npos);
-    assert(log.find("candidate-end trigger=1000 ped=000000000000002A:0000000000000002 tagged=0") != std::string::npos);
-    tagState::sample(2900, a, false, false, false, log);
-    tagState::sample(3000, a, true, false, false, log);
-    marked = false;
-    tagState::sample(4000, a, false, false, true, log);
-    assert(log.find("trigger=3000 change=1->0") != std::string::npos);
-    tagState::sample(4100, b, true, false, false, log);
-    assert(tagState::before.value == tagState::UNKNOWN);
+    assert(tagState::query(a)==0);
+    marked=true;
+    assert(tagState::query(a)==1 && tagState::query(b)==0);
+    marked=false;
+    assert(tagState::query(a)==0);
     assert(tagState::query({42,99}) == tagState::UNKNOWN);
     tagState::reset();
     tagState::ready = false;
@@ -1198,12 +1198,10 @@ void checkTagLink() {
     auto& snapshot = tagState::roster;
     snapshot.count = 6;
     for (U i = 0; i < snapshot.count; ++i) snapshot.others[i] = {42, i + 1};
-    std::string log;
-    const auto run = [&log](bool nativeInput) {
+    const auto run = [](bool nativeInput) {
         tagLink::trial = {1000, nativeInput};
-        tagLink::decide(1250, log);
-        tagLink::decide(1300, log);
-        tagLink::finish(2000, log);
+        tagLink::decide();
+        tagLink::decide();
     };
     run(true); // 目标仍未标记
     anchorTagged = true;
@@ -1223,8 +1221,6 @@ void checkTagLink() {
     snapshot.count = 6;
     run(true); // 两个可用候选全部标记，保留已有标记
     assert(calls == 2 && tagged[2] && tagged[5] && tagged[6]);
-    assert(log.find("link-summary mode=add requested=2 verified=2") != std::string::npos);
-    assert(log.find("link-verify trigger=1000 ped=000000000000002A:0000000000000005 tagged=1") != std::string::npos);
     tagState::before.value = 1;
     run(true); // 状态没有变化
     anchorTagged = false;
@@ -1234,7 +1230,6 @@ void checkTagLink() {
     run(true); // 含原本手动标记的对象，排除其他据点和死亡对象
     assert(removals == 3 && !tagged[2] && !tagged[5] && !tagged[6]);
     assert(tagged[3] && tagged[4] && calls == 2);
-    assert(log.find("link-summary mode=remove requested=3 verified=3") != std::string::npos);
     run(true);
     assert(removals == 3);
     tagState::reset();
@@ -1276,30 +1271,29 @@ void checkTagDelta() {
     tagProbe::followAt = 1360;
     assert(!tagProbe::shouldTrigger(1220, true));
     tagProbe::followAt = 0;
-    std::string log;
-    assert(!resolve(1360, log).at);
+    assert(!resolve().at);
     // 准星指向第一个人，实际变化的是第二个人，两个句柄的第一槽相同。
     const Entity actual{42, 2};
     states[2] = true;
-    auto result = resolve(1360, log);
+    auto result = resolve();
     assert(result.ped == actual && result.value == 0);
     states[1] = true;
-    assert(!resolve(1360, log).at);
+    assert(!resolve().at);
     states[1] = states[2] = false;
     auto* row = cache.find(actual);
     row->update({950, actual, 1});
-    result = resolve(1360, log);
+    result = resolve();
     assert(result.ped == actual && result.value == 1);
     // 与按键同时刻、过期超过上限、未知状态都不能作为前态（时间轴整体后移，避免无符号下溢）。
     cutoff = 1000 + MAX_AGE;
     row->update({cutoff, actual, 1});
-    assert(!resolve(1360, log).at);
+    assert(!resolve().at);
     row->update({999, actual, 1});
-    assert(!resolve(1360, log).at);
+    assert(!resolve().at);
     row->update({1000, actual, 1});
-    assert(resolve(1360, log).at);
+    assert(resolve().at);
     row->update({950, actual, tagState::UNKNOWN});
-    assert(!resolve(1360, log).at);
+    assert(!resolve().at);
     cutoff = 1000;
     // 满员名单持续轮转并定时刷新：刷新不重置游标，所有 NPC 都在基线有效期内被采样。
     constexpr U crowd = tagRoster::LIMIT;
@@ -1359,7 +1353,6 @@ void checkTagDelta() {
 
 void checkTagActions() {
     using namespace tagAction;
-    std::string log;
     controls = true;
     rosterMock = []() -> Cell* {
         assert(argcNative == 2 && mockArgs[0] == 0 && mockArgs[1] == INPUT_TAG);
@@ -1367,14 +1360,12 @@ void checkTagActions() {
         return mockResult;
     };
     reset();
-    assert(poll(100, false, log));
-    assert(!poll(120, false, log));
-    assert(!poll(450, true, log));
-    assert(inputs == 1 && log.find("INPUT_TAG_TARGET") != std::string::npos);
+    assert(poll());
+    assert(!poll() && priorHeld);
     rosterMock = nullptr;
     controls = false;
     reset();
-    assert(!inputs);
+    assert(!priorHeld);
     puts("Tag input poll tests passed");
 }
 
@@ -1391,9 +1382,9 @@ void checkTagProbe() {
     assert(keys.press(true, 0, false, false, true));
     assert(!keys.press(true, 0, true, true, true));
     step(100, false, 0, false, false, false);
-    assert(!active && pending.empty());
+    assert(!active);
     step(200, false, 0, false, false, false);
-    assert(!active && pending.empty());
+    assert(!active);
     assert(!pad.press(true, 0, false));
     assert(pad.press(true, RIGHT, false));
     assert(!pad.press(true, RIGHT, false));
@@ -1405,6 +1396,7 @@ void checkTagProbe() {
 }
 
 int main() {
+    menuInput::checkOwner();
     checkTagActions();
     checkRoster();
     checkTagLink();
@@ -1435,17 +1427,39 @@ int main() {
     menu::change(-1);
     assert(current.salonEnabled);
     menu::row=menu::Meditation;
-    menu::blockRadioActions();
-    assert(blockedActions == 5);
+    menu::protectMenuActions(0,100);
+    assert(!blockedActions);
+    menu::actions.note(VK_RIGHT);
+    menu::protectMenuActions(0,110);
+    assert(blockedActions==menu::ARROWS.size() && blockedControls[0]==0x22E0F7E7);
+    blockedActions=0;
+    menu::protectMenuActions(0,409);
+    assert(blockedActions==menu::ARROWS.size());
+    blockedActions=0;
+    menu::protectMenuActions(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B,410);
+    assert(blockedActions==menu::ACCEPT.size()+menu::CANCEL.size());
+    blockedActions=0;
+    menu::actions.note(VK_ESCAPE);
+    menu::protectMenuActions(0,720);
+    assert(blockedActions==menu::CANCEL.size()+menu::PAUSE.size());
+    blockedActions=0;
+    menu::protectMenuActions(0,1020);
+    assert(!blockedActions);
+    menu::actions.note(VK_BACK);
+    menu::protectMenuActions(0,1030);
+    assert(blockedActions==menu::CANCEL.size());
+    blockedActions=0;
+    assert(!menu::handle(VK_BACK));
+    assert(menu::handle(current.menu) && menu::open);
+    for (auto mode:{menu::Mode::Capture,menu::Mode::Confirm}) {
+        menu::mode=mode;
+        assert(menu::handle(VK_BACK) && menu::open && menu::mode==menu::Mode::Browse);
+    }
+    assert(menu::handle(VK_BACK) && !menu::open);
+    menu::dismiss();
     assert(menu::navigationHeld(XINPUT_GAMEPAD_DPAD_LEFT));
     assert(menu::navigationHeld(XINPUT_GAMEPAD_DPAD_RIGHT));
     assert(!menu::navigationHeld(0));
-    lightTiming::Window stats;
-    stats.record(10, 3, 0);
-    stats.record(25, 3, 2);
-    stats.record(58, 5, 10);
-    assert(stats.skipped == 1 && stats.repeated == 1 && stats.longest == 33);
-    assert(stats.stopped == 1 && stats.slow == 1);
     menu::InputGuard guard;
     assert(!menu::handle(VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON));
     assert(!menu::handle(VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON));
@@ -1513,6 +1527,47 @@ int main() {
     menu::row = menu::Tag;
     menu::handle(VK_RETURN);
     assert(!menu::visible(menu::TagEnabled));
+    // 展柜联动为独立分组，提供启用开关和击碎间隔。
+    menu::row = menu::CaseLink;
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::CaseLinkEnabled) && menu::visible(menu::CaseInterval));
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::CaseLinkEnabled);
+    menu::handle(VK_LEFT);
+    assert(!current.caseLinkEnabled && read(L"CaseLink", L"Enabled", L"") == L"0");
+    menu::handle(VK_RIGHT);
+    assert(current.caseLinkEnabled && read(L"CaseLink", L"Enabled", L"") == L"1");
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::CaseInterval && menu::value(menu::CaseInterval) == "100 ms");
+    menu::handle(VK_RIGHT);
+    assert(current.caseInterval == 150 && read(L"CaseLink", L"Interval", L"") == L"150");
+    menu::handle(VK_LEFT);
+    assert(current.caseInterval == 100);
+    for (int i = 0; i < 30; ++i) menu::handle(VK_RIGHT);
+    assert(current.caseInterval == settings::MAX_CASE_INTERVAL && menu::value(menu::CaseInterval) == "1000 ms");
+    for (int i = 0; i < 30; ++i) menu::handle(VK_LEFT);
+    assert(current.caseInterval == settings::MIN_CASE_INTERVAL);
+    menu::handle(VK_RIGHT);
+    assert(current.caseInterval == 100);
+    menu::row = menu::CaseLink;
+    menu::handle(VK_RETURN);
+    assert(!menu::visible(menu::CaseLinkEnabled));
+    menu::row=menu::Jewelry;
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::JewelryMode) && current.jewelryMode==0);
+    menu::handle(VK_DOWN);
+    menu::handle(VK_RIGHT);
+    assert(current.jewelryMode==1 && read(L"Jewelry",L"Mode",L"")==L"1");
+    menu::handle(VK_RIGHT);
+    assert(current.jewelryMode==2 && read(L"Jewelry",L"Mode",L"")==L"2");
+    menu::handle(VK_LEFT);
+    assert(current.jewelryMode==1 && read(L"Jewelry",L"Mode",L"")==L"1");
+    menu::handle(VK_LEFT);
+    assert(current.jewelryMode==0);
+    menu::handle(VK_LEFT);
+    assert(current.jewelryMode==2);
+    menu::row=menu::Jewelry;
+    menu::handle(VK_RETURN);
     menu::row = menu::Meditation;
     menu::handle(VK_RETURN);
     assert(!menu::visible(menu::Enabled));
@@ -1568,6 +1623,8 @@ int main() {
     menu::handle(VK_RETURN);
     assert(current.enabled && current.menu == (CTRL | '8'));
     assert(current.rideEnabled && current.salonEnabled && !current.visitedOnly);
+    assert(current.caseLinkEnabled && current.caseInterval == 100);
+    assert(current.jewelryMode==0);
     assert(current.key[0] == 'E' && current.right == 180 && current.bottom == 43);
     assert(read(L"General", L"Menu", L"") == L"CTRL+8");
     assert(!current.lightLevel && current.english && readEnglish());
