@@ -19,13 +19,14 @@
 #include "ride-probe.h"
 #include "mirror-probe.h"
 #include "tag-probe.h"
+#include "random-event-probe.h"
 #include "case-link.h"
 #include "loot-probe.h"
 
 namespace {
 // 与 build.ps1 的打包版本保持一致。
-#ifdef LVT_DEV
-constexpr char VERSION[] = "1.3.2-dev";
+#ifdef LVT_RANDOM_EVENT
+constexpr char VERSION[] = "1.3.2-event-v4";
 #else
 constexpr char VERSION[] = "1.3.2";
 #endif
@@ -55,6 +56,7 @@ void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL repeat, BOOL up) {
         return;
     }
     if (key==VK_RIGHT && tagProbe::active.load()) tagProbe::keyTap=true;
+    if (randomProbe::handleKey(combo)) return;
     if (combo == settings::current.finish && settings::current.enabled) finishKey = true;
 }
 
@@ -75,6 +77,7 @@ void tick(bool supported) {
     VhPad pad{};
     const bool connected = getPadState(&pad) != FALSE;
     const auto now = GetTickCount64();
+    if (settings::randomEventAlert) randomProbe::step(now);
     tagProbe::step(now, connected, pad.buttons, menu::open || menu::swallowFrame || menu::guard.closing,
         (connected && pad.leftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) || down(VK_RBUTTON),
         settings::current.tagEnabled);
@@ -104,6 +107,12 @@ void tick(bool supported) {
         return;
     }
     if (menuInput::published || menuInput::owner || menu::actions.pending) menuInput::release();
+    if (settings::randomEventAlert && (randomProbe::hud::expires || now < randomProbe::bannerUntil)
+        && randomProbe::hud::visible(now, gameMenu::active())) {
+        RECT bounds{};
+        if (meditation::promptWindow(bounds))
+            randomProbe::hud::draw(now, float(bounds.bottom)/float(bounds.right));
+    }
     if (supported && settings::current.enabled) meditation::step(GetTickCount64(), pressed);
     else {
         meditation::hold = {};
@@ -138,6 +147,7 @@ void run() {
     unloadHandlerRegister(pluginModule,menuInput::release);
     ready = true;
     // 启动只播报这一条就绪提示，其余启动状态写入日志。
+    randomProbe::start(pluginModule);
     caseLink::install(pluginModule);
     unloadHandlerRegister(pluginModule, caseLink::unload);
     if (!lootProbe::install(pluginModule))

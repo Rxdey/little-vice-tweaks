@@ -31,6 +31,18 @@ struct Options {
 inline Options current;
 inline wchar_t file[MAX_PATH]{};
 
+// 仅启动时读取，菜单保存和恢复默认值都保留实验开关。
+inline bool randomEventAlert{};
+inline std::optional<bool> readEventSetting() {
+    wchar_t value[32]{};
+    if (!GetPrivateProfileStringW(L"Experimental",L"RandomEventAlert",L"",value,32,file))
+        return std::nullopt;
+    if (!_wcsicmp(value,L"true") || !wcscmp(value,L"1")) return true;
+    if (!_wcsicmp(value,L"false") || !wcscmp(value,L"0")) return false;
+    logLine("[LittleViceTweaks] Invalid RandomEventAlert, disabled");
+    return false;
+}
+
 inline bool primary(unsigned key) {
     return (key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') ||
            (key >= VK_F1 && key <= VK_F12);
@@ -79,16 +91,20 @@ inline unsigned parse(std::wstring_view text) {
 inline bool save(const Options& o) {
     if (!file[0]) return false;
     const std::wstring temp = std::wstring(file) + L".tmp";
+    const auto eventSetting = readEventSetting();
+    const char* experimental = !eventSetting.has_value() ? "" : *eventSetting
+        ? "\r\n[Experimental]\r\nRandomEventAlert=true\r\n"
+        : "\r\n[Experimental]\r\nRandomEventAlert=false\r\n";
     char data[1024]{};
     const int n = std::snprintf(data, sizeof data,
         "[General]\r\nMenu=%s\r\nLanguage=%s\r\n\r\n[Meditation]\r\nEnabled=%d\r\nQuickFinish=%s\r\n"
         "HoldKey=%s\r\nPad=%s\r\nRight=%d\r\nBottom=%d\r\n\r\n[Headlights]\r\nLevel=%d\r\n"
         "\r\n[RydeMe]\r\nEnabled=%d\r\n\r\n[Salon]\r\nEnabled=%d\r\nVisitedOnly=%d\r\n"
         "\r\n[TagLink]\r\nEnabled=%d\r\n\r\n[CaseLink]\r\nEnabled=%d\r\nInterval=%d\r\n"
-        "\r\n[Jewelry]\r\nMode=%d\r\n",
+        "\r\n[Jewelry]\r\nMode=%d\r\n%s",
         label(o.menu).c_str(), o.english ? "en" : "zh", int(o.enabled), label(o.finish).c_str(), o.key,
         o.useY ? "Y" : "X", o.right, o.bottom, o.lightLevel, int(o.rideEnabled), int(o.salonEnabled),
-        int(o.visitedOnly), int(o.tagEnabled), int(o.caseLinkEnabled), o.caseInterval, o.jewelryMode);
+        int(o.visitedOnly), int(o.tagEnabled), int(o.caseLinkEnabled), o.caseInterval, o.jewelryMode, experimental);
     if (n <= 0 || n >= int(sizeof data)) return false;
     HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return false;
@@ -133,6 +149,7 @@ inline bool ensureDirectory(const std::wstring& folder) {
 }
 
 inline bool loadFrom(const std::wstring& parent) {
+    randomEventAlert=false;
     dataDirectory.clear();
     file[0]=0;
     const auto folder=parent+L"\\LittleViceTweaks";
@@ -144,6 +161,7 @@ inline bool loadFrom(const std::wstring& parent) {
         return GetLastError() == ERROR_FILE_NOT_FOUND && save(current);
 
     current.english = readEnglish();
+    randomEventAlert=readEventSetting().value_or(false);
     current.salonEnabled = GetPrivateProfileIntW(L"Salon", L"Enabled", 1, file) != 0;
     current.visitedOnly = GetPrivateProfileIntW(L"Salon", L"VisitedOnly", 0, file) == 1;
     current.tagEnabled = GetPrivateProfileIntW(L"TagLink", L"Enabled", 1, file) != 0;

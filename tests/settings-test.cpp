@@ -1068,6 +1068,14 @@ void testDataDirectory() {
     assert(settings::save(options) && settings::loadFrom(parent));
     assert(settings::current.visitedOnly && !settings::current.salonEnabled && settings::current.lightLevel==7);
     assert(!settings::current.caseLinkEnabled && settings::current.caseInterval==350);
+    assert(!settings::randomEventAlert && !settings::readEventSetting().has_value());
+    for (const auto* value : {L"true",L"false",L"1",L"invalid"}) {
+        const bool enabled=!wcscmp(value,L"true") || !wcscmp(value,L"1");
+        assert(WritePrivateProfileStringW(L"Experimental",L"RandomEventAlert",value,settings::file));
+        assert(settings::loadFrom(parent) && settings::randomEventAlert==enabled);
+        assert(settings::save(settings::current) && settings::loadFrom(parent));
+        assert(settings::readEventSetting()==enabled);
+    }
     // 击碎间隔超过范围时收回 50–1000 毫秒。
     assert(WritePrivateProfileStringW(L"CaseLink",L"Interval",L"5000",settings::file));
     assert(settings::loadFrom(parent) && settings::current.caseInterval==settings::MAX_CASE_INTERVAL);
@@ -1090,6 +1098,8 @@ void testDataDirectory() {
 
 #include "game-menu.h"
 #include "tag-probe.h"
+#include "random-event-probe.h"
+#include "random-event-test.h"
 
 void checkRoster() {
     using namespace tagRoster;
@@ -1402,6 +1412,7 @@ int main() {
     checkTagLink();
     checkTagDelta();
     checkTagProbe();
+    checkRandomEvents();
     testDataDirectory();
 
     testMirror();
