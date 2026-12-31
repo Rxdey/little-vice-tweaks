@@ -27,6 +27,8 @@ Display case linking and jewelry pickup have been tested in-game with Vodka and 
 2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into ViceHook’s `mods` folder or VISE’s `plugins` folder.
 3. Launch the game and press **Ctrl + 8** to open settings.
 
+Use ↑ / ↓ to select a category and Enter to open it. Adjust values with ← / →. Esc or Backspace cancels an edit, goes back one level, or closes the main menu. On a controller, use the D-pad, A / × and B / ○. Each category remembers your last selection until the plugin reloads.
+
 ## Feature details
 
 <details>

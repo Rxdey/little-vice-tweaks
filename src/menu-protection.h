@@ -35,6 +35,11 @@ inline bool down(int key) {
 inline bool owns() {
     return !owner || !api.top || api.top(owner);
 }
+// 键盘回调早于菜单导航和配置写盘。只预拦截方向键，游戏 native 留给脚本帧。
+inline void blockArrow(WORD key) {
+    menu::actions.note(key);
+    if (!runtime::bridge && api.blockKey) api.blockKey(key);
+}
 inline void detach() {
     if (published) updateMenuWindow(nullptr,{});
     published=false;
@@ -63,7 +68,7 @@ inline void protect(HWND window,WORD buttons,Cell now) {
                           (down(VK_MENU)?settings::ALT:0u));
     const MenuFilter filter{true,menu::mode==menu::Mode::Capture,WORD(settings::current.menu)};
     for (int key:KEYS) if (filter.captures(key,mods) && down(key)) menu::actions.note(WORD(key));
-    menu::protectMenuActions(buttons,now);
+    menu::protectMenuActions(buttons,now,menu::open);
     // 关闭时让窗口层只收尾已按住的键。兼容层沿用原有按帧拦截。
     if (runtime::bridge || !api.blockKey) runtime::blockGameInput(3);
     if (runtime::bridge) return;

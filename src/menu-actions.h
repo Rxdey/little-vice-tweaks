@@ -20,9 +20,10 @@ consteval std::uint32_t operator""_action(const char* name, std::size_t size) {
 }
 static_assert("INPUT_VEH_NEXT_RADIO"_action == 0x22E0F7E7);
 
+constexpr U PHONE="INPUT_PHONE"_action;
 constexpr std::array ARROWS{
     "INPUT_VEH_NEXT_RADIO"_action, "INPUT_VEH_PREV_RADIO"_action, "INPUT_VEH_RADIO_ON_OFF"_action,
-    "INPUT_VEH_NEXT_RADIO_TRACK"_action, "INPUT_VEH_PREV_RADIO_TRACK"_action, "INPUT_PHONE"_action,
+    "INPUT_VEH_NEXT_RADIO_TRACK"_action, "INPUT_VEH_PREV_RADIO_TRACK"_action,
     "INPUT_SCRIPT_PAD_UP"_action, "INPUT_SCRIPT_PAD_DOWN"_action, "INPUT_SCRIPT_PAD_LEFT"_action,
     "INPUT_SCRIPT_PAD_RIGHT"_action, "INPUT_FRONTEND_UP"_action, "INPUT_FRONTEND_DOWN"_action,
     "INPUT_FRONTEND_LEFT"_action, "INPUT_FRONTEND_RIGHT"_action, "INPUT_FRONTEND_NAV_UP"_action,
@@ -54,19 +55,21 @@ struct Actions {
 };
 inline Actions actions{};
 
+inline void disableAction(U control) {
+    nativeInit(DISABLE_CONTROL_ACTION);
+    nativePush64(0);
+    nativePush64(control);
+    nativePush64(FALSE);
+    nativeCall();
+}
+
 inline void protect(const auto& controls,bool pressed,Cell& until,Cell now) {
     if (pressed) until=now+ACTION_TAIL_MS;
     if (now>=until) return;
-    for (const U control:controls) {
-        nativeInit(DISABLE_CONTROL_ACTION);
-        nativePush64(0);
-        nativePush64(control);
-        nativePush64(FALSE);
-        nativeCall();
-    }
+    for (const U control:controls) disableAction(control);
 }
 
-inline void protectMenuActions(WORD buttons,Cell now) {
+inline void protectMenuActions(WORD buttons,Cell now,bool menuOpen) {
     static const bool supported=[] {
         if (getGameVersion()==1794606036 && nativeExists(DISABLE_CONTROL_ACTION)) return true;
         logLine("[LVT] Menu control blocking unavailable");
@@ -75,6 +78,8 @@ inline void protectMenuActions(WORD buttons,Cell now) {
     if (!supported) return;
     buttons|=actions.pending;
     protect(ARROWS,(buttons&DPAD)!=0,actions.arrows,now);
+    // 手机可能在宿主报告方向键之前响应。菜单持有输入时提前屏蔽，收尾沿用方向键时限。
+    if (menuOpen || now<actions.arrows) disableAction(PHONE);
     protect(ACCEPT,(buttons&XINPUT_GAMEPAD_A)!=0,actions.accept,now);
     protect(CANCEL,(buttons&XINPUT_GAMEPAD_B)!=0,actions.cancel,now);
     protect(PAUSE,actions.escape,actions.pause,now);

@@ -46,6 +46,12 @@ void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL repeat, BOOL up) {
     const unsigned combo = key | (menuInput::down(VK_CONTROL) ? settings::CTRL : 0u) |
         (menuInput::down(VK_SHIFT) ? settings::SHIFT : 0u) | (alt || menuInput::down(VK_MENU) ? settings::ALT : 0u);
     if (menu::open && (combo&settings::ALT) && (key==VK_RETURN || key==VK_ESCAPE || key==VK_F4)) return;
+    if (menu::open && key>=VK_LEFT && key<=VK_DOWN) {
+        runtime::armInputBlock();
+        menuInput::blockArrow(WORD(key));
+        menu::handle(combo);
+        return;
+    }
     if (menu::handle(combo)) {
         menu::actions.note(WORD(key));
         runtime::armInputBlock();
@@ -61,7 +67,8 @@ void tick(bool supported) {
     lootProbe::step(tickStart);
     headlights::step();
     // 游戏接管菜单后立即归还输入，返回游戏时不自动重开设置。
-    if ((menu::open || menu::swallowFrame || menu::guard.closing) && gameMenu::active()) {
+    if ((menu::open || menu::swallowFrame || menu::guard.closing) &&
+        gameMenu::active()) {
         menu::dismiss();
         menuInput::release();
         meditation::hold = {};

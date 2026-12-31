@@ -27,6 +27,8 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 2. 从本仓库的 Releases 下载压缩包，将其中的 `LittleViceTweaks.asi` 解压到 ViceHook 的 `mods` 目录或 VISE 的 `plugins` 目录。
 3. 启动游戏，按 **Ctrl + 8** 打开设置菜单。
 
+用 ↑ / ↓ 选择分类，按回车进入，用 ← / → 调整选项。Esc 或退格键可以取消当前编辑、返回上一级，在主菜单按下则关闭菜单。手柄使用方向键、A / × 确认、B / ○ 返回。各分类会记住上次选中的项目，直到插件重新加载。
+
 ## 功能详情
 
 <details>

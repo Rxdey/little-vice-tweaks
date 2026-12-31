@@ -35,6 +35,11 @@ LRESULT CALLBACK game(HWND window, UINT message, WPARAM key, LPARAM flags) {
     switch (message) {
     case WM_KEYDOWN: case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP: return GAME;
     case WM_APP: return SetWindowSubclass(window, other, 2, 100);
+    case WM_APP+1: return SetEvent(reinterpret_cast<HANDLE>(key));
+    case WM_APP+2:
+        SetEvent(reinterpret_cast<HANDLE>(key));
+        Sleep(150);
+        return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     default: return DefWindowProcW(window, message, key, flags);
     }
@@ -56,11 +61,24 @@ void runWindow(std::promise<HWND> startup) {
     while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
 }
 
+void waitForMessage(HWND window,UINT message) {
+    const auto done=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    check(done!=nullptr,"Cannot create test event");
+    const bool ok=PostMessageW(window,message,reinterpret_cast<WPARAM>(done),0) &&
+        WaitForSingleObject(done,2000)==WAIT_OBJECT_0;
+    CloseHandle(done);
+    check(ok,"Window did not process test message");
+}
+
 void verify(HWND window) {
     const auto send = [window](UINT message, int key, LPARAM flags = 0) {
         return SendMessageW(window, message, key, flags);
     };
     check(send(WM_KEYDOWN, VK_UP) == GAME + 10, "Closed menu");
+    // 模拟游戏窗口线程被上一帧占用，超过旧版同步挂接的 75 ms。
+    waitForMessage(window,WM_APP+2);
+    updateMenuWindow(window, MENU);
+    waitForMessage(window,WM_APP+1);
     updateMenuWindow(window, MENU);
     check(send(WM_KEYDOWN, VK_UP, REPEAT) == GAME + 10 && send(WM_KEYUP, VK_UP) == GAME + 10,
           "Opening menu stole an existing press");
@@ -83,14 +101,28 @@ void verify(HWND window) {
     check(send(WM_KEYDOWN, VK_BACK) == GAME + 110 && send(WM_KEYUP, VK_BACK) == GAME + 110,
           "Next press swallowed or other subclass lost");
     updateMenuWindow(window, MENU);
+    waitForMessage(window,WM_APP+1);
+    updateMenuWindow(window, MENU);
     check(send(WM_KEYDOWN, VK_LEFT) == 0, "Reattach");
     send(WM_KILLFOCUS, 0);
     check(send(WM_KEYUP, VK_LEFT) == GAME + 110, "Focus loss retained input");
     updateMenuWindow(window, MENU);
+    waitForMessage(window,WM_APP+1);
+    updateMenuWindow(window, MENU);
     check(send(WM_KEYDOWN, VK_RETURN) == 0, "Focus recovery");
     Sleep(1100);
     check(send(WM_KEYDOWN, VK_RETURN) == GAME + 110, "Stale script retained input");
+    // 取消尚未消费的挂接请求，模拟重载时先释放菜单再销毁宿主窗口。
+    waitForMessage(window,WM_APP+2);
     updateMenuWindow(window, MENU);
+    updateMenuWindow(nullptr, {});
+    waitForMessage(window,WM_APP+1);
+    check(send(WM_KEYDOWN,VK_DOWN)==GAME+110, "Cancelled hook retained Down");
+    updateMenuWindow(window,MENU);
+    waitForMessage(window,WM_APP+1);
+    updateMenuWindow(window,MENU);
+    check(send(WM_KEYDOWN,VK_DOWN)==0 && send(WM_KEYUP,VK_DOWN)==0,"Down leaked after reload");
+    updateMenuWindow(nullptr,{});
 }
 
 }

@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <cstdio>
 #include <new>
 
 namespace menuInput {
@@ -62,12 +63,19 @@ LRESULT CALLBACK menuProc(HWND window, UINT message, WPARAM key, LPARAM flags, U
     return DefSubclassProc(window, message, key, flags);
 }
 
+void reportFailure(const char* stage,DWORD error) {
+    char text[128]{};
+    std::snprintf(text,sizeof text,"[LVT] Menu window filter %s failed, error=%lu",stage,error);
+    logLine(text);
+}
+
 void attach(HWND window) {
     const auto id = reinterpret_cast<UINT_PTR>(&menuProc);
     DWORD_PTR existing{};
     if (!GetWindowSubclass(window, menuProc, id, &existing)) {
         auto* held = new (std::nothrow) HeldKeys{};
         if (!held || !SetWindowSubclass(window, menuProc, id, reinterpret_cast<DWORD_PTR>(held))) {
+            reportFailure("subclass",held ? GetLastError() : ERROR_OUTOFMEMORY);
             delete held;
             return;
         }
@@ -75,12 +83,22 @@ void attach(HWND window) {
     installed = window;
 }
 
-// SetWindowSubclass 必须在窗口线程执行。只在同进程的目标线程短暂处理一次 WM_NULL。
+// 目标线程可能正等脚本帧结束。只异步唤醒它，绝不在脚本中等待窗口响应。
+HHOOK pending{};
+ULONGLONG started{};
+std::atomic<bool> waiting{};
+void cancelInstall() {
+    waiting=false;
+    if (pending && !UnhookWindowsHookEx(pending)) reportFailure("unhook",GetLastError());
+    pending=nullptr;
+}
+
 LRESULT CALLBACK installOnWindowThread(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION) {
-        const auto& call = *reinterpret_cast<const CWPSTRUCT*>(l);
-        if (call.message == WM_NULL && call.hwnd == target.load() && installed.load() != call.hwnd)
-            attach(call.hwnd);
+    if (code == HC_ACTION && waiting && GetTickCount64()<expires.load()) {
+        const auto window=target.load();
+        if (window && installed.load()!=window &&
+            GetWindowThreadProcessId(window,nullptr)==GetCurrentThreadId() && waiting.exchange(false))
+            attach(window);
     }
     return CallNextHookEx(nullptr, code, w, l);
 }
@@ -88,15 +106,24 @@ LRESULT CALLBACK installOnWindowThread(int code, WPARAM w, LPARAM l) {
 bool install(HWND window) {
     DWORD process{};
     const DWORD thread = GetWindowThreadProcessId(window, &process);
-    if (!thread || process != GetCurrentProcessId()) return false;
+    if (!thread || process != GetCurrentProcessId()) {
+        reportFailure("target",thread ? ERROR_INVALID_WINDOW_HANDLE : GetLastError());
+        return false;
+    }
     if (thread == GetCurrentThreadId()) {
         attach(window);
     } else {
-        const auto hook = SetWindowsHookExW(WH_CALLWNDPROC, installOnWindowThread, nullptr, thread);
-        if (!hook) return false;
-        const auto sent = SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 75, nullptr);
-        if (!UnhookWindowsHookEx(hook)) logLine("[LVT] Menu window thread hook removal failed");
-        if (!sent) return false;
+        pending=SetWindowsHookExW(WH_GETMESSAGE,installOnWindowThread,nullptr,thread);
+        if (!pending) {
+            reportFailure("thread hook",GetLastError());
+            return false;
+        }
+        started=GetTickCount64();
+        waiting=true;
+        if (PostMessageW(window,WM_NULL,0,0)) return true;
+        reportFailure("wake",GetLastError());
+        cancelInstall();
+        return false;
     }
     return installed.load() == window;
 }
@@ -110,11 +137,30 @@ void WINAPI publish(HWND window, MenuFilter filter) {
     policy = filter;
     if (window) expires = now + LEASE_MS;
     const auto previous = target.exchange(window);
+    if (previous != window) {
+        cancelInstall();
+        retry=0;
+    }
     if (previous && previous != window) {
         if (IsWindow(previous) && !PostMessageW(previous, WM_NULL, 0, 0))
             logLine("[LVT] Menu window cleanup request failed");
     }
-    if (!window || installed.load() == window || now < retry) return;
+    if (!window) return;
+    if (installed.load()==window) {
+        if (pending) {
+            cancelInstall();
+            logLine("[LVT] Menu window filter attached");
+        }
+        return;
+    }
+    if (pending) {
+        if (now-started<LEASE_MS) return;
+        const bool timedOut=waiting.load();
+        cancelInstall();
+        if (timedOut) reportFailure("message pump",ERROR_TIMEOUT);
+        retry=now+3000;
+    }
+    if (now < retry) return;
     if (!install(window)) {
         retry = now + 3000;
         logLine("[LVT] Menu window filter unavailable, retrying with ViceHook controls");
@@ -123,7 +169,7 @@ void WINAPI publish(HWND window, MenuFilter filter) {
 
 } // namespace
 
-extern "C" __declspec(dllexport) Publish WINAPI lvtMenuFilterV1() {
+extern "C" __declspec(dllexport) Publish WINAPI lvtMenuFilterV2() {
     return resident.load() ? publish : nullptr;
 }
 
@@ -137,8 +183,8 @@ Publish findPublisher() {
     }
     const auto count = std::min<std::size_t>(modules.size(), bytes / sizeof(HMODULE));
     for (std::size_t i = 0; i < count; ++i) {
-        const auto lookup = reinterpret_cast<decltype(&lvtMenuFilterV1)>(
-            GetProcAddress(modules[i], "lvtMenuFilterV1"));
+        const auto lookup = reinterpret_cast<decltype(&lvtMenuFilterV2)>(
+            GetProcAddress(modules[i], "lvtMenuFilterV2"));
         if (lookup) {
             if (const auto existing = lookup()) return existing;
         }
