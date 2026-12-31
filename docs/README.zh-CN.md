@@ -175,7 +175,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-生成的压缩包为 `dist/LittleViceTweaks-v1.3.2.zip`。
+生成的压缩包为 `dist/LittleViceTweaks-v1.4.0.zip`。
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) 提供插件加载、输入和绘制接口。
 - 车辆和灯光接口编号来自 [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h) 引用的 [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），本项目改用 C ABI 调用。
