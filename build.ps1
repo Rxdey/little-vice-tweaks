@@ -4,10 +4,8 @@ $repo = $PSScriptRoot
 $version = '1.3.2'
 # 调试产物与正式版分目录生成，禁止打包调试版本。
 if ($Dev -and $Package) { throw 'Development builds cannot be packaged.' }
-if (!$Dev) { throw 'Use -Dev on feat/random-event. Build releases from main.' }
 $dest = Join-Path $repo $(if ($Dev) { 'build/dev' } else { 'build' })
-# 只启用随机事件，保留其他模块的正式版日志级别。
-$defines = '/DLVT_RANDOM_EVENT=1'
+$defines = if ($Dev) { '/DLVT_DEV=1' } else { '/ULVT_DEV' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

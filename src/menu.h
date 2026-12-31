@@ -3,12 +3,13 @@
 #include "menu-input.h"
 
 namespace menu {
-enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, Tag, TagEnabled, CaseLink, CaseLinkEnabled, CaseInterval, Jewelry, JewelryMode, General, MenuKey, Language, Reset, Count };
+enum Row { Meditation, Enabled, Lighting, Light, Ride, RideEnabled, Salon, SalonList, SalonMode, Tag, TagEnabled, CaseLink, CaseLinkEnabled, CaseInterval, Jewelry, JewelryMode, RandomEvent, EventNotify, EventManual, EventCount, EventRadius, EventKey, General, MenuKey, Language, Reset, Count };
 inline Row row = Meditation;
 inline bool expanded[Count]{};
 constexpr Row group(Row item) {
     return item < Lighting ? Meditation : item < Ride ? Lighting : item < Salon ? Ride :
-        item < Tag ? Salon : item < CaseLink ? Tag : item < Jewelry ? CaseLink : item < General ? Jewelry : General;
+        item < Tag ? Salon : item < CaseLink ? Tag : item < Jewelry ? CaseLink : item < RandomEvent ? Jewelry :
+        item < General ? RandomEvent : General;
 }
 inline bool visible(Row item) { return group(item) == item || expanded[group(item)]; }
 inline void move(int direction) {
@@ -36,6 +37,12 @@ constexpr ui::Label NAMES[]{
     {"击碎间隔", "Break interval"},
     {"珠宝拾取（实验）", "Jewelry pickup (Experimental)"},
     {"拾取模式", "Pickup mode"},
+    {"随机事件（实验）", "Random events (Experimental)"},
+    {"附近事件通知", "Nearby event notifications"},
+    {"主动检索附近随机事件", "Find nearby events"},
+    {"显示数量", "Pin count"},
+    {"检索范围", "Search range"},
+    {"检索快捷键", "Search shortcut"},
     {"通用设置", "General"},
     {"菜单快捷键", "Menu shortcut"},
     {"语言 / Language", "Language / 语言"},
@@ -44,7 +51,7 @@ constexpr ui::Label NAMES[]{
 constexpr ui::Label GROUP_HELP{"确认展开或收起，收起后功能保持原设置。", "Confirm to expand or collapse this group."};
 constexpr ui::Label HELP[]{
     GROUP_HELP,
-    {"关闭后不再查找冥想对象，也不会响应完成按键。", "Turn off to disable both finish shortcuts."},
+    {"关闭后不再查找冥想对象，也不会显示长按完成提示。", "Turn off to disable both the meditation lookup and the hold-to-finish prompt."},
     GROUP_HELP,
     {"左右切换补光档位。", "Use left or right to adjust lighting."},
     GROUP_HELP,
@@ -59,6 +66,12 @@ constexpr ui::Label HELP[]{
     {"左右调整联动时相邻两个展柜的击碎间隔，范围 50–1000 毫秒。", "Use left or right to set the delay between linked cases, 50–1000 ms."},
     {"展开设置珠宝拾取模式。", "Choose a jewelry pickup mode."},
     {"左右切换原版、单柜或同店已碎展柜填包。", "Choose vanilla, one case or fill a bag in this shop."},
+    GROUP_HELP,
+    {"游戏判定随机事件发生时弹出通知和约 6 秒横幅，显示距离和相对角色朝向的方向。", "Show a notification and a 6-second banner with distance and direction when the game reports a random event."},
+    {"按快捷键显示范围内最近的候选事件标记，持续 3 分钟，再次按下清除。", "Press its shortcut to pin the nearest candidates in range for 3 minutes; press again to clear."},
+    {"左右调整主动检索显示的候选数量，范围 3–5。", "Use left or right to set how many candidates manual search shows, 3–5."},
+    {"左右切换主动检索的检索范围：1、1.5 或 2 公里。", "Use left or right to set the manual search range: 1, 1.5 or 2 km."},
+    {"按回车录入主动检索的快捷键，支持单键或带 Ctrl、Shift、Alt 的组合键。", "Press Enter to change the manual search shortcut; single keys or Ctrl, Shift, Alt combos are accepted."},
     GROUP_HELP,
     {"按回车录入打开或关闭本菜单的组合键。", "Press Enter to change the menu shortcut."},
     {"左右切换语言，立即生效。", "Use left or right to switch languages instantly."},
@@ -86,6 +99,16 @@ inline std::string value(Row item) {
     case Jewelry:
     case JewelryMode: return o.jewelryMode==2 ? ui::text("填满背包拾取","Fill bag") :
         o.jewelryMode==1 ? ui::text("展柜合并拾取","One case") : ui::text("关闭","Off");
+    case RandomEvent: return o.eventNotify || o.eventManual ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case EventNotify: return o.eventNotify ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case EventManual: return o.eventManual ? ui::text("已开启", "On") : ui::text("已关闭", "Off");
+    case EventCount: return std::to_string(o.eventCount);
+    case EventRadius: {
+        char text[16]{};
+        std::snprintf(text, sizeof text, "%.1f km", o.eventRadius / 1000.0);
+        return text;
+    }
+    case EventKey: return o.eventKey ? settings::label(o.eventKey) : ui::text("未设置", "Not set");
     case Language: return o.english ? "English" : "简体中文";
     case General:
     case MenuKey: return settings::label(o.menu);
@@ -106,9 +129,27 @@ inline void apply(const settings::Options& next) {
 
 inline void capture(unsigned combo) {
     auto next = settings::current;
-    if (!settings::valid(combo)) { message = ui::text("请使用修饰键和字母、数字或 F1 至 F12。", "Use a modifier with a letter, digit or F1–F12."); return; }
-    next.menu = combo;
-    if (next.menu == next.finish) { message = ui::text("两个快捷键不能相同，请重新输入。", "Choose a different shortcut for each action."); return; }
+    if (row == EventKey) {
+        if (!settings::validEventKey(combo)) {
+            message = ui::text("请按下字母、数字或 F1 至 F12，可加 Ctrl、Shift 或 Alt。", "Press a letter, digit or F1–F12, optionally with Ctrl, Shift or Alt.");
+            return;
+        }
+        if (combo == (settings::ALT | '4') || combo == (settings::ALT | '5')) {
+            message = ui::text("Alt+4 和 Alt+5 是调试键，请换一个。", "Alt+4 and Alt+5 are reserved. Choose another.");
+            return;
+        }
+        next.eventKey = combo;
+    } else {
+        if (!settings::valid(combo)) {
+            message = ui::text("请使用修饰键和字母、数字或 F1 至 F12。", "Use a modifier with a letter, digit or F1–F12.");
+            return;
+        }
+        next.menu = combo;
+    }
+    if (next.eventKey == next.menu) {
+        message = ui::text("快捷键不能与其他功能相同，请重新输入。", "Choose a different shortcut for each action.");
+        return;
+    }
     apply(next);
 }
 
@@ -125,6 +166,11 @@ inline void change(int direction) {
     case CaseInterval: next.caseInterval = std::clamp(next.caseInterval + direction * settings::CASE_INTERVAL_STEP,
         settings::MIN_CASE_INTERVAL, settings::MAX_CASE_INTERVAL); break;
     case JewelryMode: next.jewelryMode = (next.jewelryMode + direction + 3) % 3; break;
+    case EventNotify: next.eventNotify = !next.eventNotify; break;
+    case EventManual: next.eventManual = !next.eventManual; break;
+    case EventCount: next.eventCount = std::clamp(next.eventCount + direction,
+        settings::MIN_EVENT_COUNT, settings::MAX_EVENT_COUNT); break;
+    case EventRadius: next.eventRadius = settings::eventRadiusAt(settings::eventRadiusTier(next.eventRadius) + direction); break;
     case Language: next.english = !next.english; break;
     case Reset: mode = Mode::Confirm; return;
     default: mode = Mode::Capture; return;
@@ -174,7 +220,7 @@ inline bool handle(unsigned combo) {
     } else if (pad && key == VK_RETURN && row == MenuKey) {
         message = ui::text("修改键盘快捷键请使用键盘。", "Use the keyboard to change shortcuts.");
     } else if (key == VK_RETURN || ((key == VK_LEFT || key == VK_RIGHT) &&
-               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == TagEnabled || row == CaseLinkEnabled || row == CaseInterval || row == JewelryMode || row == Language))) {
+               (row == Enabled || row == RideEnabled || row == Light || row == SalonList || row == SalonMode || row == TagEnabled || row == CaseLinkEnabled || row == CaseInterval || row == JewelryMode || row == EventNotify || row == EventManual || row == EventCount || row == EventRadius || row == Language))) {
         change(key == VK_LEFT ? -1 : 1);
     }
     return true;
@@ -208,7 +254,8 @@ inline void draw(const RECT& bounds) {
         y += spacing;
     }
     const char* help = mode == Mode::Capture ?
-        ui::text("按 Ctrl、Shift 或 Alt 加主键，Esc 取消。", "Use Ctrl, Shift or Alt with a key. Esc cancels.") :
+        (row == EventKey ? ui::text("按下字母、数字或 F1 至 F12，可加 Ctrl、Shift 或 Alt，Esc 取消。", "Press a letter, digit or F1–F12, optionally with Ctrl, Shift or Alt. Esc cancels.")
+                         : ui::text("按 Ctrl、Shift 或 Alt 加主键，Esc 取消。", "Use Ctrl, Shift or Alt with a key. Esc cancels.")) :
         mode == Mode::Confirm ? ui::text("按回车恢复全部默认设置，Esc 取消。", "Confirm to reset all settings. Esc cancels.") : row == Light ? headlights::status() : HELP[row].get();
     drawText(message ? message : help,x+pad,y+.012f,.016f,message ? PINK : GRAY,0);
     drawRect(x+pad,y+.054f,width-2*pad,.001f,0xFFFFFF38);

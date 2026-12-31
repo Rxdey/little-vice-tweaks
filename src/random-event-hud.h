@@ -1,9 +1,10 @@
 #pragma once
 #include "random-event-record.h"
+#include "random-event-overlay.h"
 
 namespace randomProbe::hud {
 constexpr Cell PROJECT = 0x3374F13934AF2850, LIFETIME = 180000;
-constexpr size_t LIMIT = 3;
+constexpr size_t LIMIT = overlay::LIMIT;
 constexpr U GOLD = 0xFFD342FF, GREEN = 0x54FFACFF, INK = 0x111420EF;
 struct Pin {
     const Instance* source{};
@@ -15,11 +16,19 @@ struct Pin {
 inline std::array<Pin,LIMIT> pins{};
 inline Cell expires{}, nextRead{};
 inline bool projection{};
-inline Cell hiddenAt{};
+inline Cell hiddenAt{},lastTick{};
+
+// 脚本停帧时，窗口线程仍能确认地图暂停。先补齐隐藏时长，再检查过期。
+inline void resumeClock(Cell now) {
+    if (overlay::sawPause.exchange(false) && expires && !hiddenAt && lastTick && now>lastTick)
+        expires+=now-lastTick;
+    lastTick=now;
+}
 
 // 地图和暂停菜单占用屏幕时不投影，候选的三分钟只计可见时长。
 inline bool visible(Cell now, bool paused) {
     if (paused) {
+        overlay::hide();
         if (expires && !hiddenAt) hiddenAt = now;
         return false;
     }
@@ -32,6 +41,8 @@ inline bool visible(Cell now, bool paused) {
 }
 
 inline void clear() {
+    overlay::hide();
+    overlay::sawPause=false;
     pins.fill({});
     expires = nextRead = hiddenAt = 0;
 }
@@ -49,7 +60,7 @@ inline void prune(Cell now) {
     if (!any) clear();
 }
 
-struct Point { float x{}, y{}; };
+using overlay::Point;
 inline bool project(Pair pos, Point& screen) {
     if (!projection) return false;
     alignas(16) float x{}, y{};
@@ -59,20 +70,8 @@ inline bool project(Pair pos, Point& screen) {
     return true;
 }
 
-inline void diamond(float x, float y, float unit, float radius, U color) {
-    const float w = radius*unit;
-    const float vertices[]{x,y-radius, x+w,y, x,y+radius, x-w,y};
-    drawPoly(vertices,4,color);
-}
-
-inline void badge(float x, float y, float width, const char* text, U color) {
-    drawRect(x-width*.5f,y,width,.034f,INK);
-    drawRect(x-width*.5f,y,width,.003f,color);
-    drawText(text,x,y+.005f,.019f,0xFFFFFFFF,1);
-}
-
 // 只挪开重叠的文字，底端小菱形始终对准原始 XYZ 投影。
-inline void drawPoint(const Pin& pin, Point target, float unit, U color, std::array<Point,LIMIT>& labels, size_t n) {
+inline void drawPoint(overlay::Marker& marker,const Pin& pin, Point target, float unit, U color, std::array<Point,LIMIT>& labels, size_t n) {
     const float width = .173f*unit;
     const float x = std::clamp(target.x,width*.5f+.01f,.99f-width*.5f);
     const float sign = target.y < .39f ? 1.f : -1.f;
@@ -83,16 +82,8 @@ inline void drawPoint(const Pin& pin, Point target, float unit, U color, std::ar
         y += sign*.086f;
     }
     labels[n] = {x,y};
-    drawLine(target.x,target.y,x,y,.006f,INK);
-    drawLine(target.x,target.y,x,y,.0025f,color);
-    diamond(target.x,target.y,unit,.008f,INK);
-    diamond(target.x,target.y,unit,.005f,color);
-    diamond(x,y,unit,.024f,INK);
-    diamond(x,y,unit,.020f,color);
-    diamond(x,y,unit,.011f,INK);
-    char text[64]{};
-    std::snprintf(text,sizeof text,"#%u   %.0f m",pin.id,pin.distance);
-    badge(x,y+(sign<0 ? -.062f : .028f),width,text,color);
+    marker={target,{x,y},color,true};
+    std::snprintf(marker.text,sizeof marker.text,"#%u   %.0f m",pin.id,pin.distance);
 }
 
 inline void draw(Cell now, float unit) {
@@ -113,21 +104,24 @@ inline void draw(Cell now, float unit) {
             if (pin.distance >= 0) pin.bearingIndex = bearing(player,pin.pos);
         }
     }
+    overlay::Frame frame{GetForegroundWindow(),now,reinterpret_cast<Cell>(getGameBase())};
     size_t visible{}, outside{};
     std::array<Point,LIMIT> labels{};
     for (const auto& pin : pins) {
         if (!pin.source || pin.distance < 0) continue;
         const U color = pin.source->signal.notified ? GREEN : GOLD;
+        auto& marker=frame.markers[frame.count++];
         Point point{};
         if (project(pin.pos,point)) {
-            drawPoint(pin,point,unit,color,labels,visible++);
+            drawPoint(marker,pin,point,unit,color,labels,visible++);
             continue;
         }
         // 背向目标或投影不可用时，保留相对于角色朝向的距离指引。
-        char text[112]{};
+        const Point label{.97f-.15f*unit,.30f+.041f*float(outside++)};
+        marker={label,label,color,false};
         const char* side = pin.bearingIndex < 0 ? "?" : DIRECTIONS[pin.bearingIndex].get();
-        std::snprintf(text,sizeof text,"#%u   %.0f m   %s",pin.id,pin.distance,side);
-        badge(.97f-.15f*unit,.30f+.041f*float(outside++),.30f*unit,text,color);
+        std::snprintf(marker.text,sizeof marker.text,"#%u   %.0f m   %s",pin.id,pin.distance,side);
     }
+    overlay::publish(frame);
 }
 }

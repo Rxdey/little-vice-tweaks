@@ -1,61 +1,34 @@
 #pragma once
-#include <fstream>
-#include <filesystem>
 
 void checkRandomEvents() {
     using namespace randomProbe;
-    wchar_t temp[MAX_PATH]{}, root[MAX_PATH]{};
-    assert(GetTempPathW(MAX_PATH,temp) && GetTempFileNameW(temp,L"rev",0,root));
-    assert(DeleteFileW(root) && CreateDirectoryW(root,nullptr));
-    settings::dataDirectory = root;
-    assert(!settings::randomEventAlert);
+    settings::dataDirectory = L".";
+    settings::current = settings::Options{};
+    assert(settings::eventEnabled() && settings::current.eventKey == (settings::ALT | '6'));
+    // 两个开关都关闭时让出全部组合键，监听仍注册以便运行中开启。
+    settings::current.eventNotify = settings::current.eventManual = false;
+    const auto startNotices = notificationCount;
     start(nullptr);
-    assert(!active && !available && path.empty() && !std::filesystem::exists(settings::dataDirectory + L"\\random-event-probe.log"));
+    assert(available && canQuery && !active && !featureOn && notificationCount == startNotices);
     for (const char key : {'4','5','6'}) assert(!handleKey(settings::ALT | key));
-    assert(!toggle && !mark && !preview);
-    settings::randomEventAlert = true;
+    assert(!toggle && !preview);
+    settings::current.eventNotify = settings::current.eventManual = true;
     assert(handleKey(settings::ALT | '4') && toggle.exchange(false));
-    assert(handleKey(settings::ALT | '5') && mark.exchange(false));
+    assert(!handleKey(settings::ALT | '5'));
     assert(handleKey(settings::ALT | '6') && preview.exchange(false));
     assert(!handleKey(settings::CTRL | '6'));
     puts("Experimental event startup and hotkey gate tests passed");
-    const auto startNotices = notificationCount;
-    start(nullptr);
-    assert(active && available && canQuery);
-    // 启动成功不再弹出通知，避免与就绪提示叠加。
-    assert(notificationCount == startNotices);
+    // 开关开启后下一帧恢复采集，之后的监听事件才会进入队列。
+    step(GetTickCount64()+50);
+    assert(active && featureOn && notificationCount == startNotices);
     const Pair guid{0x1234567812345678, 0xABCDABCDABCDABCD};
     const Pair pos = std::bit_cast<Pair>(std::array<float,4>{4,6,3,0});
     static U guidType = 6;
     static bool hasPosition = true;
     static U projections{};
-    static U itemReads{}, threadReads{}, entityReads{};
+    static U transforms{};
     rosterMock = []() -> Cell* {
         switch (mockId) {
-        case FLAGS:
-            assert(argcNative==2);
-            ++itemReads;
-            mockResult[0] = 0x180;
-            break;
-        case ITEM_HASH: mockResult[0] = 0x1234; break;
-        case DATABASE_KEY: mockResult[0] = 0x5678; break;
-        case THREAD_ACTIVE:
-            ++threadReads;
-            assert(argcNative==2 && !mockArgs[1]);
-            mockResult[0] = mockArgs[0]==42;
-            break;
-        case THREAD_GUID:
-            assert(mockArgs[0]==42);
-            mockResult[0] = 11; mockResult[1] = 22;
-            break;
-        case THREAD_NAME:
-            assert(mockArgs[0]==42);
-            mockResult[0] = 0x12345678;
-            break;
-        case ENTITY_EXISTS:
-            ++entityReads;
-            mockResult[0] = mockArgs[0]==33;
-            break;
         case hud::PROJECT:
             assert(argcNative == 4);
             ++projections;
@@ -73,9 +46,7 @@ void checkRandomEvents() {
                 mockResult[1] = 0xABCDABCDABCDABCD;
             }
             break;
-        case NAME: mockResult[0] = 0xABC; break;
         case TYPE: mockResult[0] = guidType; break;
-        case MANAGED: mockResult[0] = 7; break;
         case headlights::PLAYER: mockResult[0] = 123; break;
         case COORDS: {
             const auto p = std::bit_cast<Pair>(std::array<float,4>{1,2,3,0});
@@ -87,6 +58,7 @@ void checkRandomEvents() {
             mockResult[0] = p[0]; mockResult[1] = p[1]; break;
         }
         case TRANSFORM: {
+            ++transforms;
             if (hasPosition) {
                 const auto p = std::bit_cast<Pair>(Vector{4,6,3,0});
                 mockResult[0] = p[0]; mockResult[1] = p[1];
@@ -100,15 +72,9 @@ void checkRandomEvents() {
     const auto send = [](Kind kind, std::initializer_list<Cell> args, Cell result=0) {
         observe(SPECS[kind].hash, args.begin(), int(args.size()), &result);
     };
-    const auto readLog = [] {
-        std::ifstream stream(std::filesystem::path(path), std::ios::binary);
-        assert(stream);
-        return std::string(std::istreambuf_iterator<char>(stream), {});
-    };
     const auto now = GetTickCount64();
     eventOutput = 75;
     send(Mission,{1});
-    send(Select,{6,0,0});
     send(Begin,{guid[0],guid[1],Cell(&eventOutput),0,0,0});
     eventOutput = 99; // 回调返回后原输出槽已被复用。
     send(Init,{75});
@@ -117,31 +83,15 @@ void checkRandomEvents() {
     send(Position,{guid[0],guid[1],pos[0],pos[1]});
     send(Position,{guid[0],guid[1],pos[0],pos[1]});
     send(Begin,{1,2,Cell(&eventOutput),0,0,0},3);
-    send(Select,{});
-    send(BindThread,{42,11,22,7});
-    send(BindThread,{43,11,22,8});
-    send(BindThread,{44,11,22,9});
-    send(SonarPoint,{123,pos[0],pos[1],0xbf800000});
-    send(SonarPoint,{123,pos[0],pos[1],0xbf800000});
-    send(SonarEntity,{456,33,44,0xbf800000});
-    send(SonarEntity,{456,34,44,0xbf800000});
-    send(SonarEntity,{456,35,44,0xbf800000});
-    mark = true;
+    send(Mission,{});
     step(now+100);
+    // 开关从关到开后自动恢复采集，不弹额外通知。
+    assert(active && featureOn && notificationCount == startNotices);
+    assert(mission == 1);
     assert(!findId(99) && findId(75) && findId(75)->guid == guid);
-    assert(totals.limited == 2 && totals.malformed == 1);
-    const auto log = readLog();
-    assert(itemReads==1 && threadReads==2 && entityReads==2);
-    assert(log.find("contentFlags=00000180 itemHash=00001234 databaseKey=00005678")!=std::string::npos);
-    assert(log.find("THREAD_BIND thread=44 guid=000000000000000B:0000000000000016")!=std::string::npos);
-    assert(log.find("match=1 nameRaw=0000000012345678")!=std::string::npos);
-    assert(log.find("THREAD_CHECK thread=43 active=0")!=std::string::npos);
-    assert(log.find("SONAR_POINT typeHash=0000007B entity=0000000000000000:0000000000000000 arg3=BF800000 xyz=4.00,6.00,3.00")!=std::string::npos);
-    assert(log.find("SONAR_ENTITY typeHash=000001C8 entity=0000000000000021:000000000000002C")!=std::string::npos);
-    assert(log.find("USER_MARK #1 mission=1") != std::string::npos);
-    assert(log.find("distance=5.0") != std::string::npos);
-    assert(log.find("guidType=6 managed=7 nameHash=00000ABC") != std::string::npos);
-    assert(log.find("STATE id=75") != std::string::npos && log.find("STATE id=75")==log.rfind("STATE id=75"));
+    assert(totals.limited == 1 && totals.malformed == 1);
+    // 非类型 2 实例只做分类，不查询位置或详情。
+    assert(transforms == 0 && findId(75)->guidType == 6);
     const auto before = notificationCount;
     send(Outcome,{75,12});
     send(Outcome,{75,1});
@@ -155,12 +105,12 @@ void checkRandomEvents() {
     send(Begin,{1,2,Cell(&eventOutput),0,0,0});
     step(now+300);
     assert(findId(75) && !findId(75)->posAt && !findId(75)->initialized);
-    assert(itemReads==1);
-    puts("Event V3 metadata, thread binding, sonar and query budget tests passed");
+    assert(transforms == 0);
+    puts("Event metadata, query budget and type filtering tests passed");
     toggle = true;
     step(now+400);
     send(Mission,{0});
-    assert(!active && !used && readLog().find("GUID_MISMATCH id=75") != std::string::npos);
+    assert(!active && !used);
     toggle = true;
     step(now+500);
     assert(active && !findId(75) && mission == -1);
@@ -191,7 +141,6 @@ void checkRandomEvents() {
         step(now+900+100*i);
     }
     assert(notificationCount == baseline + 1);
-    assert(readLog().find("ALERT id=75") != std::string::npos);
     toggle = true;
     step(now+3300);
     toggle = true;
@@ -207,7 +156,6 @@ void checkRandomEvents() {
     send(Outcome,{75,14});
     step(now+3600);
     assert(notificationCount == resumed + 1);
-    assert(pending.find("sequence=12->13") != std::string::npos || readLog().find("sequence=12->13") != std::string::npos);
     const auto rects = hudRects;
     hud::draw(now+3601,.5625f);
     assert(hudRects == rects+2 && bannerUntil == now+9600);
@@ -246,8 +194,12 @@ void checkRandomEvents() {
     candidate(110,40);
     Candidates result{};
     const auto origin = std::bit_cast<Pair>(Vector{1,2,3,0});
-    assert(nearest(origin,result)==3);
+    assert(nearest(origin,result)==4);
     assert(result[0].row->id==104 && result[1].row->id==105 && result[2].row->id==103);
+    // 设置里的显示数量和检索范围生效，容量扩到 5 后可显示第 4、5 个候选。
+    assert(nearest(origin,result,1000,3)==3);
+    assert(nearest(origin,result,1000,2)==2 && result[1].row->id==105);
+    assert(nearest(origin,result,1500,5)==5 && result[3].row->id==110 && result[4].row->id==108);
     const auto previousCount = notificationCount;
     preview = true;
     step(now+3800);
@@ -256,12 +208,19 @@ void checkRandomEvents() {
     const Pair fixedPoint = findId(104)->pos;
     findId(104)->pos = pos;
     hud::draw(now+4000,.5625f);
-    assert(projections == 3 && hudLines == 6 && hudPolys == 15 && hudColor == hud::GOLD);
+    const auto frame=overlay::snapshot();
+    assert(projections == 3 && frame.count==3 && frame.markers[0].onScreen && frame.markers[0].color==hud::GOLD);
+    auto sample=frame;
+    sample.game=reinterpret_cast<HWND>(1);
+    assert(overlay::fresh(sample,sample.at,sample.game,false));
+    assert(!overlay::fresh(sample,sample.at,sample.game,true));
+    assert(!overlay::fresh(sample,sample.at,nullptr,false));
+    assert(!overlay::fresh(sample,sample.at+overlay::STALE_MS,sample.game,false));
     assert(hud::pins[0].pos == fixedPoint && hud::pins[0].distance == 10);
     findId(104)->pos = fixedPoint;
     findId(103)->signal.notified = true;
     hud::draw(now+4020,.5625f);
-    assert(hudColor == hud::GREEN);
+    assert(overlay::snapshot().markers[2].color==hud::GREEN);
     findId(103)->signal.notified = false;
     preview = true;
     step(now+4050);
@@ -273,6 +232,7 @@ void checkRandomEvents() {
     const Cell deadline = hud::expires;
     assert(deadline == now+4100+hud::LIFETIME);
     assert(!hud::visible(now+4110,true));
+    assert(!overlay::snapshot().count);
     hud::draw(now+4120,.5625f);
     assert(projections == 6);
     hud::prune(deadline);
@@ -280,12 +240,18 @@ void checkRandomEvents() {
     assert(hud::expires == deadline+hud::LIFETIME-10);
     hud::draw(deadline,.5625f);
     assert(projections == 9 && hud::pins[0].pos == fixedPoint);
+    const Cell beforePause=hud::expires;
+    hud::resumeClock(deadline);
+    overlay::sawPause=true;
+    hud::resumeClock(deadline+200000);
+    assert(hud::expires==beforePause+200000);
     hud::prune(hud::expires);
+    assert(!overlay::snapshot().count);
     assert(!hud::expires);
     puts("V4 outcome 12->13, banner and map hide/resume tests passed");
     preview = true;
     step(now+4200);
-    assert(pending.find("CANDIDATE id=104")!=std::string::npos || readLog().find("CANDIDATE id=104")!=std::string::npos);
+    assert(hud::pins[0].id == 104);
     *findId(104) = {};
     *findId(105) = {};
     *findId(110) = {};
@@ -315,13 +281,47 @@ void checkRandomEvents() {
     step(now+4800);
     puts("Fixed HUD pins, rendering, manual clear, expiry, destroy and pause tests passed");
     puts("Event preview filtering, ordering and alert isolation tests passed");
-    std::filesystem::resize_file(path, MAX_BYTES);
-    for (size_t i=0;i<=queue.size();++i) send(Select,{7,0,0});
+    // 菜单开关动态生效：关闭主动检索清除标记并让出快捷键，关闭通知不发提醒。
+    settings::current.eventKey = settings::ALT | '7';
+    assert(handleKey(settings::ALT | '7') && preview.exchange(false));
+    assert(!handleKey(settings::ALT | '6'));
+    // 单键检索快捷键也生效。
+    settings::current.eventKey = 'G';
+    assert(handleKey('G') && preview.exchange(false));
+    assert(!handleKey(settings::ALT | 'G'));
+    settings::current.eventKey = settings::ALT | '6';
+    candidate(104,10);
+    settings::current.eventManual = false;
+    preview = true;
+    step(now+4810);
+    assert(hud::expires && !handleKey(settings::ALT | '6'));
+    preview = false;
+    step(now+4870);
+    assert(!hud::expires);
+    settings::current.eventManual = true;
+    settings::current.eventNotify = false;
+    const auto muted = notificationCount;
+    pair(75);
+    step(now+4930);
+    assert(notificationCount == muted);
+    settings::current.eventNotify = true;
+    forget(75); // 清掉早先的已提醒记录，验证重新开启后再命中。
+    pair(75);
+    step(now+5000);
+    assert(notificationCount == muted + 1);
+    settings::current.eventNotify = settings::current.eventManual = false;
+    step(now+5060);
+    assert(!active && !featureOn);
+    settings::current.eventNotify = settings::current.eventManual = true;
+    step(now+5120);
+    assert(active && featureOn && !findId(75));
+    puts("Event menu toggle, hotkey and range tests passed");
+    for (size_t i=0;i<=queue.size();++i) send(State,{7,7});
+    drain();
+    assert(totals.dropped==1);
     unload();
-    assert(totals.dropped==1 && readLog().find("END") != std::string::npos);
-    assert(DeleteFileW((path+L".previous").c_str()) && DeleteFileW(path.c_str()) && RemoveDirectoryW(root));
     settings::dataDirectory.clear();
-    settings::randomEventAlert = false;
+    settings::current = settings::Options{};
     rosterMock = nullptr;
-    puts("Random event capture, bookmark, pause and rotation tests passed");
+    puts("Random event capture, pause and queue tests passed");
 }

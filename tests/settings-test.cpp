@@ -1068,14 +1068,51 @@ void testDataDirectory() {
     assert(settings::save(options) && settings::loadFrom(parent));
     assert(settings::current.visitedOnly && !settings::current.salonEnabled && settings::current.lightLevel==7);
     assert(!settings::current.caseLinkEnabled && settings::current.caseInterval==350);
-    assert(!settings::randomEventAlert && !settings::readEventSetting().has_value());
+    // 菜单保存写入 [RandomEvent] 段，默认两个开关开启。
+    assert(settings::current.eventNotify && settings::current.eventManual);
+    assert(settings::current.eventCount==3 && settings::current.eventRadius==1000);
+    assert(settings::current.eventKey==(settings::ALT|'6'));
+    assert(settings::read(L"RandomEvent",L"Notify",L"")==L"1" && settings::read(L"RandomEvent",L"Manual",L"")==L"1");
+    assert(settings::read(L"RandomEvent",L"Count",L"")==L"3" && settings::read(L"RandomEvent",L"Radius",L"")==L"1000");
+    assert(settings::read(L"RandomEvent",L"Key",L"")==L"ALT+6");
+    // 冥想已移除立即完成快捷键，保存时不再写入 QuickFinish。
+    assert(settings::read(L"Meditation",L"QuickFinish",L"NONE")==L"NONE");
+    // 没有新段时按旧 Experimental.RandomEventAlert 迁移：false 关闭，其余开启。
     for (const auto* value : {L"true",L"false",L"1",L"invalid"}) {
         const bool enabled=!wcscmp(value,L"true") || !wcscmp(value,L"1");
+        assert(WritePrivateProfileStringW(L"RandomEvent",nullptr,nullptr,settings::file));
         assert(WritePrivateProfileStringW(L"Experimental",L"RandomEventAlert",value,settings::file));
-        assert(settings::loadFrom(parent) && settings::randomEventAlert==enabled);
+        assert(settings::loadFrom(parent));
+        assert(settings::current.eventNotify==enabled && settings::current.eventManual==enabled);
         assert(settings::save(settings::current) && settings::loadFrom(parent));
-        assert(settings::readEventSetting()==enabled);
+        assert(settings::current.eventNotify==enabled && settings::current.eventManual==enabled);
     }
+    // 字段越界或与其它快捷键冲突时收回默认值。
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Count",L"9",settings::file));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Radius",L"1300",settings::file));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"Ctrl+8",settings::file));
+    assert(settings::loadFrom(parent));
+    assert(settings::current.eventCount==3 && settings::current.eventRadius==1500);
+    assert(settings::current.eventKey==(settings::ALT|'6'));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Radius",L"1700",settings::file));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"Alt+4",settings::file));
+    assert(settings::loadFrom(parent));
+    assert(settings::current.eventRadius==1500 && settings::current.eventKey==(settings::ALT|'6'));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Radius",L"2000",settings::file));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"Ctrl+Alt+F5",settings::file));
+    assert(settings::loadFrom(parent));
+    assert(settings::current.eventRadius==2000 && settings::current.eventKey==(settings::CTRL|settings::ALT|VK_F5));
+    // 配置文件中的单键也按检索快捷键读取。
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"G",settings::file));
+    assert(settings::loadFrom(parent) && settings::current.eventKey=='G');
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"F7",settings::file));
+    assert(settings::loadFrom(parent) && settings::current.eventKey==VK_F7);
+    // 菜单键也占用 Alt+6 时检索键无法回退默认值，置空并在菜单中显示未设置。
+    assert(WritePrivateProfileStringW(L"General",L"Menu",L"Alt+6",settings::file));
+    assert(WritePrivateProfileStringW(L"RandomEvent",L"Key",L"Alt+6",settings::file));
+    assert(settings::loadFrom(parent) && settings::current.eventKey==0 && settings::current.menu==(settings::ALT|'6'));
+    assert(std::string_view(menu::value(menu::EventKey)) == "Not set");
+    assert(WritePrivateProfileStringW(L"General",L"Menu",L"Ctrl+8",settings::file));
     // 击碎间隔超过范围时收回 50–1000 毫秒。
     assert(WritePrivateProfileStringW(L"CaseLink",L"Interval",L"5000",settings::file));
     assert(settings::loadFrom(parent) && settings::current.caseInterval==settings::MAX_CASE_INTERVAL);
@@ -1426,6 +1463,9 @@ int main() {
     assert(parse(L"SHIFT+ALT+F12") == (SHIFT | ALT | VK_F12));
     assert(!parse(L"CTRL+CTRL+8") && !parse(L"ALT+F4") && !parse(L"A"));
     assert(!parse(L"CTRL+INSERT") && !parse(L"CTRL+F13"));
+    // 检索快捷键允许单键，默认解析仍要求修饰键。
+    assert(parse(L"G", true) == 'G' && parse(L"F7", true) == VK_F7 && parse(L"ALT+6", true) == (ALT | '6'));
+    assert(!parse(L"G") && !parse(L"CTRL", true) && !parse(L"ALT+F4", true) && !parse(L"F13", true));
     wcscpy_s(file, L".\\settings-test.ini");
     menu::row=menu::SalonMode;
     menu::change(1);
@@ -1579,6 +1619,74 @@ int main() {
     assert(current.jewelryMode==2);
     menu::row=menu::Jewelry;
     menu::handle(VK_RETURN);
+    // 随机事件分组：两个开关、数量、范围与快捷键录入。
+    menu::row = menu::RandomEvent;
+    menu::handle(VK_RETURN);
+    assert(menu::visible(menu::EventNotify) && menu::visible(menu::EventKey));
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::EventNotify);
+    menu::handle(VK_RETURN);
+    assert(!current.eventNotify && read(L"RandomEvent", L"Notify", L"") == L"0");
+    menu::handle(VK_RIGHT);
+    assert(current.eventNotify && read(L"RandomEvent", L"Notify", L"") == L"1");
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::EventManual && menu::value(menu::EventManual) == "已开启");
+    menu::handle(VK_LEFT);
+    assert(!current.eventManual && read(L"RandomEvent", L"Manual", L"") == L"0");
+    menu::handle(VK_RIGHT);
+    assert(current.eventManual && read(L"RandomEvent", L"Manual", L"") == L"1");
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::EventCount && menu::value(menu::EventCount) == "3");
+    menu::handle(VK_RIGHT); assert(current.eventCount == 4);
+    menu::handle(VK_RIGHT); assert(current.eventCount == 5);
+    menu::handle(VK_RIGHT); assert(current.eventCount == 5 && read(L"RandomEvent", L"Count", L"") == L"5");
+    menu::handle(VK_LEFT); menu::handle(VK_LEFT); menu::handle(VK_LEFT);
+    assert(current.eventCount == 3);
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::EventRadius && menu::value(menu::EventRadius) == "1.0 km");
+    menu::handle(VK_RIGHT); assert(current.eventRadius == 1500 && menu::value(menu::EventRadius) == "1.5 km");
+    menu::handle(VK_RIGHT); assert(current.eventRadius == 2000 && menu::value(menu::EventRadius) == "2.0 km");
+    menu::handle(VK_RIGHT); assert(current.eventRadius == 2000 && read(L"RandomEvent", L"Radius", L"") == L"2000");
+    menu::handle(VK_LEFT); menu::handle(VK_LEFT); menu::handle(VK_LEFT);
+    assert(current.eventRadius == 1000);
+    menu::handle(VK_DOWN);
+    assert(menu::row == menu::EventKey && menu::value(menu::EventKey) == "Alt+6");
+    menu::handle(VK_RETURN);
+    assert(menu::mode == menu::Mode::Capture);
+    menu::handle(ALT | '4');
+    assert(current.eventKey == (ALT | '6') && menu::mode == menu::Mode::Capture);
+    menu::handle(current.menu);
+    assert(current.eventKey == (ALT | '6') && menu::mode == menu::Mode::Capture);
+    // 检索快捷键支持不带修饰键的单键，并保留 F 键与组合键。
+    menu::handle('G');
+    assert(current.eventKey == 'G' && read(L"RandomEvent", L"Key", L"") == L"G");
+    assert(std::string_view(menu::value(menu::EventKey)) == "G");
+    menu::row = menu::EventKey;
+    menu::handle(VK_RETURN);
+    assert(menu::mode == menu::Mode::Capture);
+    menu::handle(VK_F7);
+    assert(current.eventKey == VK_F7 && read(L"RandomEvent", L"Key", L"") == L"F7");
+    assert(std::string_view(menu::value(menu::EventKey)) == "F7");
+    menu::row = menu::EventKey;
+    menu::handle(VK_RETURN);
+    menu::handle(ALT | '7');
+    assert(current.eventKey == (ALT | '7') && read(L"RandomEvent", L"Key", L"") == L"ALT+7");
+    assert(std::string_view(menu::value(menu::EventKey)) == "Alt+7");
+    // 菜单快捷键也不能与检索快捷键重复。
+    menu::row = menu::MenuKey;
+    menu::handle(VK_RETURN);
+    menu::handle(ALT | '7');
+    assert(current.menu == (CTRL | '8') && menu::mode == menu::Mode::Capture);
+    menu::handle(VK_ESCAPE);
+    assert(menu::mode == menu::Mode::Browse);
+    // 恢复默认检索快捷键，避免影响后续菜单快捷键测试。
+    menu::row = menu::EventKey;
+    menu::handle(VK_RETURN);
+    menu::handle(ALT | '6');
+    assert(current.eventKey == (ALT | '6') && read(L"RandomEvent", L"Key", L"") == L"ALT+6");
+    menu::row = menu::RandomEvent;
+    menu::handle(VK_RETURN);
+    assert(!menu::visible(menu::EventNotify));
     menu::row = menu::Meditation;
     menu::handle(VK_RETURN);
     assert(!menu::visible(menu::Enabled));
@@ -1616,7 +1724,8 @@ int main() {
     assert(current.english && readEnglish());
     menu::handle(VK_UP);
     menu::handle(VK_RETURN);
-    menu::handle(current.finish);
+    // 菜单快捷键仍必须带修饰键，单键应被拒绝。
+    menu::handle('G');
     assert(menu::mode == menu::Mode::Capture);
     menu::handle(ALT | '7');
     assert(current.menu == (ALT | '7'));
@@ -1636,6 +1745,8 @@ int main() {
     assert(current.rideEnabled && current.salonEnabled && !current.visitedOnly);
     assert(current.caseLinkEnabled && current.caseInterval == 100);
     assert(current.jewelryMode==0);
+    assert(current.eventNotify && current.eventManual && current.eventCount == 3);
+    assert(current.eventRadius == 1000 && current.eventKey == (ALT | '6'));
     assert(current.key[0] == 'E' && current.right == 180 && current.bottom == 43);
     assert(read(L"General", L"Menu", L"") == L"CTRL+8");
     assert(!current.lightLevel && current.english && readEnglish());

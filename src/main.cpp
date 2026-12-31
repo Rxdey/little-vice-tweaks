@@ -25,13 +25,13 @@
 
 namespace {
 // 与 build.ps1 的打包版本保持一致。
-#ifdef LVT_RANDOM_EVENT
-constexpr char VERSION[] = "1.3.2-event-v4";
+#ifdef LVT_DEV
+constexpr char VERSION[] = "1.3.2-dev";
 #else
 constexpr char VERSION[] = "1.3.2";
 #endif
 HMODULE pluginModule{};
-bool ready{}, finishKey{};
+bool ready{};
 
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
@@ -40,24 +40,19 @@ void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL repeat, BOOL up) {
         (key >= VK_SHIFT && key <= VK_MENU) || (key >= VK_LSHIFT && key <= VK_RMENU)) return;
     if (menu::open && !menuInput::owns()) return;
     if (key >= VK_GAMEPAD_A && key <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT) {
-        if (menu::handle(key)) {
-            menu::actions.note(WORD(key));
-            finishKey=false;
-        }
+        if (menu::handle(key)) menu::actions.note(WORD(key));
         return;
     }
     const unsigned combo = key | (menuInput::down(VK_CONTROL) ? settings::CTRL : 0u) |
         (menuInput::down(VK_SHIFT) ? settings::SHIFT : 0u) | (alt || menuInput::down(VK_MENU) ? settings::ALT : 0u);
     if (menu::open && (combo&settings::ALT) && (key==VK_RETURN || key==VK_ESCAPE || key==VK_F4)) return;
     if (menu::handle(combo)) {
-        finishKey = false;
         menu::actions.note(WORD(key));
         runtime::armInputBlock();
         return;
     }
     if (key==VK_RIGHT && tagProbe::active.load()) tagProbe::keyTap=true;
-    if (randomProbe::handleKey(combo)) return;
-    if (combo == settings::current.finish && settings::current.enabled) finishKey = true;
+    randomProbe::handleKey(combo);
 }
 
 void tick(bool supported) {
@@ -65,8 +60,6 @@ void tick(bool supported) {
     caseLink::step(tickStart);
     lootProbe::step(tickStart);
     headlights::step();
-    const bool pressed = finishKey;
-    finishKey = false;
     // 游戏接管菜单后立即归还输入，返回游戏时不自动重开设置。
     if ((menu::open || menu::swallowFrame || menu::guard.closing) && gameMenu::active()) {
         menu::dismiss();
@@ -77,7 +70,7 @@ void tick(bool supported) {
     VhPad pad{};
     const bool connected = getPadState(&pad) != FALSE;
     const auto now = GetTickCount64();
-    if (settings::randomEventAlert) randomProbe::step(now);
+    randomProbe::step(now);
     tagProbe::step(now, connected, pad.buttons, menu::open || menu::swallowFrame || menu::guard.closing,
         (connected && pad.leftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) || down(VK_RBUTTON),
         settings::current.tagEnabled);
@@ -85,6 +78,7 @@ void tick(bool supported) {
     rideProbe::step(now, pad);
     const bool held = menuInput::down(VK_ESCAPE) || menuInput::down(VK_BACK) || menu::navigationHeld(pad.buttons);
     if (menu::guard.block(now, menu::open || menu::swallowFrame, held)) {
+        if (randomProbe::hud::expires) randomProbe::overlay::hide();
         menu::swallowFrame = false;
         meditation::hold = {};
         RECT bounds{};
@@ -107,13 +101,13 @@ void tick(bool supported) {
         return;
     }
     if (menuInput::published || menuInput::owner || menu::actions.pending) menuInput::release();
-    if (settings::randomEventAlert && (randomProbe::hud::expires || now < randomProbe::bannerUntil)
+    if ((randomProbe::hud::expires || now < randomProbe::bannerUntil)
         && randomProbe::hud::visible(now, gameMenu::active())) {
         RECT bounds{};
         if (meditation::promptWindow(bounds))
             randomProbe::hud::draw(now, float(bounds.bottom)/float(bounds.right));
     }
-    if (supported && settings::current.enabled) meditation::step(GetTickCount64(), pressed);
+    if (supported && settings::current.enabled) meditation::step(GetTickCount64());
     else {
         meditation::hold = {};
         if (meditation::instance.revision) meditation::instance = {};

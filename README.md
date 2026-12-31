@@ -15,6 +15,7 @@ Little Vice Tweaks is a collection of small quality-of-life improvements for GTA
 | Group tagging               | Tag or untag an outpost enemy with binoculars to tag or untag the rest of that outpost.      |
 | Display case linking (Experimental) | On by default. Smash one case to break other detected cases in the same store in sequence. |
 | Jewelry pickup (Experimental) | Off by default. Pick up one case at a time or fill the current bag from broken cases in the same shop. |
+| Random events (Experimental) | On by default. Notifies when a nearby random event triggers; press **Alt + 6** to mark nearby candidate events for 3 minutes. |
 
 ## Installation
 
@@ -44,7 +45,7 @@ If the light flickers, try opening and closing the radio wheel without changing 
 <details>
 <summary><strong>Quick meditation</strong></summary>
 
-At a meditation spot, wait for **Quick Finish** to appear in the lower right. Hold the button below for **one second**, or press **Ctrl + 0** to finish immediately.
+At a meditation spot, wait for **Quick Finish** to appear in the lower right. Hold the button below for **one second** to finish.
 
 | Keyboard | Xbox  | PlayStation |
 | -------- | ----- | ----------- |
@@ -125,6 +126,39 @@ Set **Jewelry pickup (Experimental) → Pickup mode** before breaking the glass.
 - **Fill bag** also takes jewelry from other broken cases in the same shop. It favors whole cases and uses the remaining space in one carried bag per pickup. Interact again for the next bag.
 
 If bag space is unknown or both bags appear full, only the primary item goes through the game’s pickup check. Capacity estimates use the game's standard bag and item sizes. Mods that change those sizes may give different results.
+
+</details>
+
+<details>
+<summary><strong>Random events (Experimental)</strong></summary>
+
+In **Random events (Experimental)**, you can turn two features on or off independently; both are on by default:
+
+- **Nearby event notifications**: When the game decides a random event is happening, a notification and a banner appear for about 6 seconds with the distance and the direction relative to the way your character is facing. If the direction cannot be determined, only the distance is shown.
+- **Find nearby events**: Press the shortcut (default **Alt + 6**) to mark the nearest candidate events in range for 3 minutes; press it again to clear the markers immediately. If there are no matching candidates in range, a notice is shown.
+
+The following options take effect only when **Find nearby events** is on:
+
+| Option           | Description                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------- |
+| Pin count        | 3–5, default 3.                                                                                   |
+| Search range     | 1, 1.5 or 2 km, default 1 km.                                                                     |
+| Search shortcut  | Default **Alt + 6**. Accepts a single key or a combo with Ctrl, Shift or Alt. It cannot match the menu shortcut. |
+
+Candidate markers stay at the position where you searched and do not follow moving events. Yellow markers are candidates; green markers indicate that the event has already triggered a nearby event notification. If a target is off screen, its direction and distance are shown. Markers are hidden while the map or pause menu is open, and the 3-minute lifetime counts only visible time. Markers are also removed when the event instance is destroyed or when you press the search shortcut again.
+
+**Two kinds of random events:**
+
+- **Immediate events**: The game has already decided that the event triggered and started its presentation or outcome sequence. **Nearby event notifications** only report this kind — random events that have already triggered — and you can confirm it with Focus mode.
+- **Conditional events**: The event instance already exists in the game, but it starts only when certain conditions are met, such as approaching, waiting, interacting with an NPC, using or investigating a facility, or meeting a specific time or progress requirement. These triggers are controlled by the game. The mod cannot know them, and it will not spawn events, advance the story or interact with anything for you.
+
+So candidate markers from **Find nearby events** may be either immediate events or conditional events. They only mark known positions where an event may exist; they do not mean the event has triggered, nor that anything will happen when you arrive. Treat yellow candidate markers as places worth checking: when you get there, you can watch, wait or try interacting with nearby objects, and nothing may happen for now.
+
+Candidates come from event instances currently known to the mod and may be affected by the game’s loading range and event lifetime.
+
+When a random event triggers, the game destroys other instances, and during development testing we observed that new instances do not spawn again for a short time.
+
+This feature is still experimental and may produce false positives or miss events.
 
 </details>
 

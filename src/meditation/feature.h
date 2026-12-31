@@ -30,7 +30,7 @@ bool inScene() {
     return value && !U(value[0]);
 }
 
-void step(Cell now, bool pressed) {
+void step(Cell now) {
     const U revision = actions.revision.load();
     if (revision != instance.revision) {
         hold = {};
@@ -46,7 +46,7 @@ void step(Cell now, bool pressed) {
         hold = {};
         return;
     }
-    if (pressed || updatePrompt(hold, now, bounds)) {
+    if (updatePrompt(hold, now, bounds)) {
         const bool sent = instance.requestFinish(now);
         hold = {};
         if (!sent) showNotification(ui::text("状态已变化，请松开后重试", "Meditation changed. Release and try again."));
