@@ -40,9 +40,16 @@ constexpr SalonStore STORES[]{
     {0x27476E39,0,0x2A8FEB2C,0xE8479728,"Lori Scott"}
 };
 constexpr U SHOP_COUNT=U(std::size(STORES));
-// VISE 的文本覆盖只能改写游戏文本表里已有的条目。该模式下门店条目直接使用游戏标签哈希，
-// 基础分类行保留原始哈希，首级菜单文字由游戏自己提供，不再调用 textLabelSet。
+// VISE 使用 1.0.2.1 texts.tsv 里的独立原生标签，不覆盖全局文本。
+// 家庭行与沙龙分组共用键会让原生查询把家庭商品排在门店商品前面。
+constexpr U HOME_HAIR=0x5B46A65A, HOME_MAKEUP=0xFB434B6B;
 inline bool nativeLabels{};
+inline U homeRowKey(U hash,U alias) {
+    if (!nativeLabels) return LABELS[alias];
+    if (hash==HAIR) return HOME_HAIR;
+    if (hash==MAKEUP) return HOME_MAKEUP;
+    return hash;
+}
 inline U entryKey(U index) {
     if (!nativeLabels) return index ? 0x47544E00u+index : LABELS[0];
     return index<SHOP_COUNT ? STORES[index].label : 0;

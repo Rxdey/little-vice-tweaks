@@ -604,14 +604,28 @@ void testMirror() {
     clearLabels();
     assert(testLabels.empty());
 
-    // VISE 原生标签：门店键改用游戏标签哈希，基础行保留原始哈希，不写入任何文本覆盖。
+    // 模拟 VISE 下家庭和沙龙同名的发型、妆容。只改变家庭副本的分类键。
     nativeLabels=true;
+    branches[0].hash=MAKEUP;
+    branches[1].hash=HAIR;
     assert(entryKey(0)==STORES[0].label && entryKey(SHOP_COUNT-1)==STORES[SHOP_COUNT-1].label);
     for (U i=0;i<SHOP_COUNT;++i) assert(shopIndex(STORES[i].label)==i && shopIndex(entryKey(i))==i);
     assert(shopIndex(HAIR)==SHOP_COUNT && shopIndex(LABELS[0])==SHOP_COUNT);
     Trial natural{};
     assert(natural.prepare(src,LUCIA));
-    assert(natural.homeRows[0].hash==HAIR && natural.homeRows[1].hash==MAKEUP);
+    assert(natural.homeRows[0].hash==HOME_HAIR && natural.homeRows[1].hash==HOME_MAKEUP);
+    assert(HOME_HAIR!=HAIR && HOME_MAKEUP!=MAKEUP && HOME_HAIR!=HOME_MAKEUP);
+    assert(shopIndex(HOME_HAIR)==SHOP_COUNT && shopIndex(HOME_MAKEUP)==SHOP_COUNT);
+    assert(hair.hash==HAIR && makeup.hash==MAKEUP && branches[0].hash==MAKEUP && branches[1].hash==HAIR);
+    assert(natural.homeRows[0].items.data==hair.items.data && natural.homeRows[1].items.data==makeup.items.data);
+    for (U i=0;i<SHOP_COUNT;++i)
+        assert(natural.branches[i][0]==branchLinks[0] && natural.branches[i][1]==branchLinks[1]);
+    Trial naturalJason{};
+    branches[0].hash=BEARD;
+    assert(naturalJason.prepare(jasonSrc,HOME_ALT));
+    assert(naturalJason.homeRows[0].hash==HOME_HAIR && jHair.hash==HAIR);
+    assert(naturalJason.homeRows[1].hash==BEARD && naturalJason.homeRows[2].hash==BODY_HAIR);
+    branches[0].hash=MAKEUP;
     assert(natural.entries[0].hash==STORES[0].label && natural.entries[SHOP_COUNT-1].hash==STORES[SHOP_COUNT-1].label);
     assert(natural.groups[2]==Cell(&natural.entries[0]));
     testLabels.clear(); installedLabels=0;

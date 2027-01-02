@@ -31,7 +31,8 @@ struct Trial {
                 row.hash==BEARD ? 3 : row.hash==BODY_HAIR ? 4 : 0;
             if (!alias || (seen&(1u<<alias))) return false;
             seen|=1u<<alias;
-            if (!nativeLabels) row.hash=LABELS[alias];
+            // 仅改插件拥有的家庭行副本，门店库存仍按原始分类键查询。
+            row.hash=homeRowKey(row.hash,alias);
             groups[i]=Cell(&row);
         }
         slot=roots.data;
