@@ -25,6 +25,7 @@ Display case linking and jewelry pickup have been tested in-game with Vodka and 
 
 1. Enable native mod loading with [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) or [VISE](https://github.com/letilav0/VISE). For VISE, enable the overlay in `vise.ini`.
 2. Download the ZIP from this repository’s Releases and extract `LittleViceTweaks.asi` into ViceHook’s `mods` folder or VISE’s `plugins` folder.
+   If you use VISE, fully restart the game after updating. Hot reload can leave the previous mirror menu in memory.
 3. Launch the game and press **Ctrl + 8** to open settings.
 
 Use ↑ / ↓ to select a category and Enter to open it. Adjust values with ← / →. Esc or Backspace cancels an edit, goes back one level, or closes the main menu. On a controller, use the D-pad, A / × and B / ○. Each category remembers your last selection until the plugin reloads.
@@ -175,7 +176,7 @@ Install Visual Studio 2022 with the **Desktop development with C++** workload. R
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-The build writes `LittleViceTweaks-v1.4.0.zip` to `dist/`.
+The build writes `LittleViceTweaks-v1.4.1.zip` to `dist/`.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) provides plugin loading, input and drawing APIs.
 - Vehicle and lighting native IDs come from [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), as referenced by the [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h). Little Vice Tweaks calls these natives through the C ABI.

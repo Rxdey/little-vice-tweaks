@@ -1,7 +1,7 @@
 param([switch]$Package, [switch]$Test, [switch]$Dev)
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
-$version = '1.4.0'
+$version = '1.4.1'
 # 调试产物与正式版分目录生成，禁止打包调试版本。
 if ($Dev -and $Package) { throw 'Development builds cannot be packaged.' }
 $dest = Join-Path $repo $(if ($Dev) { 'build/dev' } else { 'build' })

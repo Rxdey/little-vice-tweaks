@@ -25,6 +25,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 
 1. 使用 [ViceHook](https://github.com/0x000NULL/vicehook/blob/main/docs/INSTALL.md) 或 [VISE](https://github.com/letilav0/VISE) 启用原生模组加载；VISE 请在 `vise.ini` 中启用 overlay。
 2. 从本仓库的 Releases 下载压缩包，将其中的 `LittleViceTweaks.asi` 解压到 ViceHook 的 `mods` 目录或 VISE 的 `plugins` 目录。
+   使用 VISE 时，更新后请彻底退出游戏再启动。热重载可能会保留旧的镜子菜单。
 3. 启动游戏，按 **Ctrl + 8** 打开设置菜单。
 
 用 ↑ / ↓ 选择分类，按回车进入，用 ← / → 调整选项。Esc 或退格键可以取消当前编辑、返回上一级，在主菜单按下则关闭菜单。手柄使用方向键、A / × 确认、B / ○ 返回。各分类会记住上次选中的项目，直到插件重新加载。
@@ -177,7 +178,7 @@ Little Vice Tweaks 是一组 GTA VI 单人模式的小改动，优化游戏体�
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-生成的压缩包为 `dist/LittleViceTweaks-v1.4.0.zip`。
+生成的压缩包为 `dist/LittleViceTweaks-v1.4.1.zip`。
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) 提供插件加载、输入和绘制接口。
 - 车辆和灯光接口编号来自 [ViceHook SDK](https://github.com/0x000NULL/vicehook/blob/v0.20.0/sdk/inc/natives.h) 引用的 [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），本项目改用 C ABI 调用。

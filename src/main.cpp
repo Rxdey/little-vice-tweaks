@@ -26,9 +26,9 @@
 namespace {
 // 与 build.ps1 的打包版本保持一致。
 #ifdef LVT_DEV
-constexpr char VERSION[] = "1.4.0-dev";
+constexpr char VERSION[] = "1.4.1-dev";
 #else
-constexpr char VERSION[] = "1.4.0";
+constexpr char VERSION[] = "1.4.1";
 #endif
 HMODULE pluginModule{};
 bool ready{};
